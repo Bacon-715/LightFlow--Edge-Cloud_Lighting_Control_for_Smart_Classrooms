@@ -1,0 +1,52 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python and IDE files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.vscode/
+.idea/
+.vs/
+.DS_Store
+Thumbs.db
+
+# ESP-IDF and other build outputs
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+*.elf
+*.bin
+*.map
+*.obj
+*.exe
+*.dll
+
+# Locally obtained models, test inputs and output files
+*.pt
+*.onnx
+*.cvimodel
+*.tflite
+models/
+data/
+private/
+runs/
+_upload.jpg
+*.log
+
+# Competition files and media archives
+*.docx
+*.xlsx
+*.mp4
+*.m4a
+*.zip
+*.7z
