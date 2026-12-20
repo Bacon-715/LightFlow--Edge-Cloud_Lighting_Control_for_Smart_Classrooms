@@ -9,13 +9,16 @@ ESP32_HOST = "192.168.4.1"
 ESP32_PORT = 8888
 
 
-def send_counts(counts, host=ESP32_HOST, port=ESP32_PORT):
+def send_counts(counts, host=ESP32_HOST, port=ESP32_PORT, *, timeout=3):
     """Half-close one record and require a V1.1 application acknowledgement."""
     front, middle, back = counts
-    if any(type(n) is not int or n < 0 for n in (front, middle, back)) or front + middle + back > 100:
+    if (
+        any(type(n) is not int or n < 0 for n in (front, middle, back))
+        or front + middle + back > 100
+    ):
         raise ValueError("分区人数应为非负整数，总人数最多为 100。")
     message = f"people {front} {middle} {back}".encode("ascii")
-    with socket.create_connection((host, port), timeout=3) as connection:
+    with socket.create_connection((host, port), timeout=timeout) as connection:
         connection.sendall(message)
         connection.shutdown(socket.SHUT_WR)
         with connection.makefile("rb") as response:

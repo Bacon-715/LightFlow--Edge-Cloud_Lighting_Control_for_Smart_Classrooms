@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智光随行 · 灯光模拟器</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f7f5;color:#142e35;font:16px/1.5 system-ui,sans-serif;margin:0}
+main{max-width:690px;margin:6vh auto;padding:0 20px}h1{font-size:1.6rem;margin:.4rem 0 1.4rem}
+header,footer,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{justify-content:space-between;font-size:.9rem;color:#476269}header strong{color:#05715e}
+button{font:inherit;padding:.6rem 1rem;cursor:pointer;border-radius:10px;border:1px solid #c4d2d2;color:inherit;background:white}
+button:focus-visible{outline:3px solid #0f8079}button:disabled{cursor:default}nav button:disabled{opacity:.5}
+nav [aria-pressed=true]{background:#126d65;color:#fff;border-color:#126d65}
+#zones{display:grid;grid-template-columns:auto 1fr 1fr;gap:.65rem;margin:1.4rem 0;align-items:center}
+#zones b{padding-right:.6rem}#zones small{display:block;font-weight:400;color:#53686e}
+#zones button{padding:1.4rem .2rem;background:#ebeff0;border-color:#dce4e4}
+#zones .on{background:#ffefbd;border-color:#dbaf49;color:#573608}
+#zones button:not(:disabled):hover{border-color:#166b69}#note{font-size:.87rem;color:#476269}
+</style>
+<main>
+<header><strong>LightFlow / 本地模拟</strong><span id="link">正在连接</span></header>
+<h1>智慧教室 · 三区六灯</h1>
+<nav>
+<button id="autoModeBtn" data-path="/mode/auto">自动</button>
+<button id="manualModeBtn" data-path="/mode/manual">手动</button>
+<button id="allOnBtn" data-path="/setAll?cmd=on" disabled>全开</button>
+<button id="allOffBtn" data-path="/setAll?cmd=off" disabled>全关</button>
+</nav>
+<section id="zones" aria-label="三区人数与灯态"></section>
+<footer><span id="stats"></span><span>模拟电平 · 未连接实物</span></footer>
+<p id="note" role="status"></p>
+</main>
+<script>
+const byId = id=>document.getElementById(id);
+let board,seq=0;
+for(let i=0;i<3;i++){
+  const label=document.createElement('b');
+  label.textContent=['前区','中区','后区'][i];
+  const count=document.createElement('small');count.id='count'+i;label.append(count);
+  byId('zones').append(label);
+  for(const n of [i*2+1,i*2+2]){
+    const button=document.createElement('button');
+    button.id='lamp'+n;button.className='lamp-card';button.disabled=true;
+    button.onclick=()=>refresh('/control?lamp='+n+'&cmd='+(board[n]?'off':'on'));
+    byId('zones').append(button);
+  }
+}
+for(const button of document.querySelectorAll('nav button')) button.onclick=()=>refresh(button.dataset.path);
+function render(state){
+  board=state;
+  const manual=!!state?.manualMode;
+  byId('link').textContent=state?'模拟器在线':'模拟器离线';
+  byId('autoModeBtn').setAttribute('aria-pressed',!!state&&!manual);
+  byId('manualModeBtn').setAttribute('aria-pressed',manual);
+  byId('allOnBtn').disabled=byId('allOffBtn').disabled=!manual;
+  for(let i=0;i<3;i++)byId('count'+i).textContent=state?state.peopleCount[i]+' 人':'—';
+  for(let n=1;n<=6;n++){
+    const lamp=byId('lamp'+n);
+    lamp.classList.toggle('on',!!state?.[n]);
+    lamp.textContent='灯 '+n+' · '+(state?(state[n]?'开':'关'):'—');
+    lamp.disabled=!manual;
+  }
+  byId('stats').textContent=state?'当前熄灯比例 '+(state.gpioLevels.filter(x=>!x).length/6*100).toFixed(1)+'%':'';
+  byId('note').textContent=state?(manual?'手动控制期间只更新人数。点击单灯切换开关。':'收到下一条有效人数消息时，自动更新灯态。'):'请确认本机模拟服务仍在运行。';
+}
+async function read(path){
+  const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(1500)});
+  if(!r.ok) throw Error('请求失败');
+  return r.json();
+}
+async function refresh(action){
+  const current=++seq;
+  try{
+    const result=action?await read(action):null;
+    const state=await read('/status');
+    if(current===seq){
+      render(state);
+      if(result?.error)byId('note').textContent='指令被拒绝，请核对当前模式。';
+    }
+  }catch(e){if(current===seq)render(null)}
+}
+render(null);
+(async function poll(){await refresh();setTimeout(poll,500)})();
+</script>
+</html>

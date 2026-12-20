@@ -1,5 +1,25 @@
 # 智光随行 · 版本更新记录
 
+## [V1.2 · 连续视频检测 · 本机模拟器与实验审计](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.2)
+
+新增常驻视觉检测、本机模拟控制和可回放的实验记录。使用标准库即可启动模拟器。
+
+```bash
+python -m simulator
+```
+
+打开 [本机控制面板](http://127.0.0.1:8080/)，可单独测试三区人数、六盏模拟灯和手动接管。
+
+- 支持本地视频、摄像头输入、CPU/GPU 选择、抽帧、暂停、循环和摄像头重试。
+- 增加模拟 ESP32-S3 的 TCP 与 HTTP 服务，支持断线、超时和回执丢失测试。采集失败或推理抛错时不发送零人指令。
+- 新增浏览器实时面板、CSV 与 SQLite 双份记录、灯态事件、严格审计和交互式实验总览。
+
+**验证范围**　五图循环视频与本机模拟器连续运行 7,200 秒。平均每秒 4 次有效检测，28,800 次检测均收到回执。平均处理耗时 21.879 ms，P95 为 35.680 ms。数据反映软件稳定性，现场识别准确性、实际灯光响应和节能效果尚待实测。
+
+**兼容性**　实板沿用 V1.1 固件。权重、原始图像、视频、设备备份和实验明细未随源码发布。
+
+[查看代码改动](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/compare/v1.1...v1.2)
+
 ## [V1.1 · 工程复现 · ESP32-S3 固件与通信验证](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.1)
 
 完成静态图片识别到 ESP32-S3 六路 GPIO 输出的联调。

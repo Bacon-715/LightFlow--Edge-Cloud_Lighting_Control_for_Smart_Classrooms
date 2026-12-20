@@ -50,6 +50,13 @@ _upload.jpg
 *.docx
 *.xlsx
 *.mp4
+*.avi
+*.mkv
+*.webm
+*.mov
+*.sqlite3*
+*.jsonl
+frames.csv
 *.m4a
 *.zip
 *.7z

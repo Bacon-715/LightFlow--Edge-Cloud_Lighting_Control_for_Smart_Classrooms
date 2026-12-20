@@ -1,0 +1,10 @@
+{
+  "device": "auto",
+  "conf": 0.2,
+  "iou": 0.4,
+  "imgsz": 640,
+  "rate": 4.0,
+  "stride": 1,
+  "camera_retries": 5,
+  "timeout": 2.0
+}

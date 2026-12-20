@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智光随行 · 视觉与照明</title>
+<style>
+:root{color-scheme:light;--ink:#142e35;--slate:#567079;--line:#dce6e6;--teal:#086b60;--accent:#e9fff3}
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f5;color:var(--ink);font:15px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102f36;color:white}
+nav,main{width:min(1310px,94%);margin:auto}
+nav,.row,.title,.actions,.head,.tools{display:flex;justify-content:space-between;align-items:center;gap:12px}
+nav{padding:15px 0}.logo{font-size:19px;font-weight:650;display:flex;gap:12px;align-items:center}
+.logo svg{width:32px}.logo small{color:#aac8c8;font-weight:400;font-size:14px;letter-spacing:.4px}
+.tag{background:#264950;color:#d4e6e7;border-radius:7px;padding:5px 11px;font-size:13px}
+main{padding:26px 0 30px}
+h1,h2,p{margin:0}h1{font-size:26px;font-weight:650;letter-spacing:1px}h2{font-size:17px}
+.title{margin-bottom:18px}.title p{margin-top:4px;font-size:13px;color:var(--slate)}
+button{border-radius:9px;font:inherit;cursor:pointer;background:white;color:var(--ink);border:1px solid #cbdadb;padding:8px 16px;transition:.16s}
+button:focus-visible,a:focus-visible{outline:3px solid #147aca;outline-offset:3px}
+button:not(:disabled):hover{border-color:#169f87;background:#eefaf5;color:#086b60}
+button:disabled{cursor:default;color:#849496}
+#play{background:#0b7061;color:white;border-color:transparent}
+#play:hover{background:#075f54}
+.card{background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:0 2px 4px #21434903;min-width:0}
+main>.row{align-items:stretch;gap:18px}
+.live{flex:1.65;overflow:hidden;display:flex;flex-direction:column}
+.head{padding:16px 20px}
+small,.muted{color:var(--slate);font-size:13px}
+.state{font-size:13px;display:inline-flex;gap:7px;color:var(--teal);align-items:center}
+.state:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
+.state.warn{color:#ad5204}
+.view{position:relative;min-height:370px;height:clamp(400px,50vh,570px);background:#10232d;flex:1;display:grid;place-items:center}
+#image{position:absolute;width:100%;height:100%;object-fit:contain}
+#msg{color:#e8f1f3;text-align:center}
+#badge{position:absolute;bottom:12px;left:12px;color:#fff;background:#0e212bd9;border-radius:6px;padding:5px 10px;font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:18px;align-items:center;padding:13px 20px;color:var(--slate);font-size:13px}
+.legend b:before{content:"";display:inline-block;background:var(--dot);width:9px;height:9px;border-radius:2px;margin-right:7px}
+.legend b{font-weight:500}.legend span{margin-left:auto}
+.side{flex:1;min-width:350px;display:flex;flex-direction:column;padding:18px 21px}
+.side>.head{padding:0 0 12px}.total{display:flex;justify-content:space-between;padding:13px 0 18px;gap:14px}
+.total>div{flex:1;text-align:left;padding:6px 13px;background:#f3f7f7;border-radius:10px}
+.total strong{font-size:28px;display:block;line-height:1.35}
+.modes{display:flex;background:#f1f5f6;border-radius:10px;padding:4px;gap:4px}
+.modes button{flex:1;background:none;border-color:transparent;font-size:14px;white-space:nowrap;padding:6px 12px}
+.modes .active{background:white;box-shadow:0 1px 4px #3452;color:var(--teal);font-weight:600}
+#rooms{display:grid;gap:10px;padding:13px 0 16px;flex:1}
+.zone{display:grid;grid-template-columns:1.3fr repeat(2,1fr);align-items:center;border:1px solid var(--line);padding:10px 14px;border-radius:12px;gap:10px}
+.zone b{display:block}.occupied{background:#f1fbf7;border-color:#bbdfd4}
+.lamp{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;background:#f1f5f5;padding:8px 2px;color:#688183;font-size:13px;border:1px solid transparent}
+.lamp svg{width:24px;height:24px}.lamp.on{background:#ffefbc;color:#875409;border-color:#ffdb72}
+.side .tools button{flex:1;font-size:14px}
+#hint{min-height:2.8em;margin:14px 0 0;line-height:1.45;font-size:13px;color:var(--slate)}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);align-items:center;margin-top:18px;padding:18px 0}
+.metrics>div{padding:0 22px;border-right:1px solid var(--line)}
+.metrics>div:last-child{border:none}.metrics strong{font-size:24px;font-weight:650;margin-right:6px}
+.metrics small{display:block;margin-bottom:4px}
+#chart{height:29px;display:flex;align-items:flex-end;gap:2px;flex:1;max-width:250px}
+#chart i{background:#5bb3a4;flex:1;max-width:6px;min-height:2px;border-radius:1px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--slate);margin-top:14px}
+#tip{color:#934304}
+@media(max-width:920px){main>.row{flex-direction:column}.view{flex:auto;height:min(86vw,540px);min-height:235px}.side{min-width:0}.metrics{grid-template-columns:repeat(2,1fr);row-gap:14px}.metrics>div:nth-child(2){border:none}.zone{grid-template-columns:1.5fr 1fr 1fr}.lamp{flex-direction:row}.foot #chart{display:none}}
+@media(max-width:610px){main{padding-top:14px}h1{font-size:22px}.title{align-items:start;flex-direction:column}.title p{max-width:90vw}.actions{width:100%}.actions button{flex:1;font-size:14px}.logo small,.legend span{display:none}.head{padding:14px}.legend{gap:15px}.side{padding:15px}.metrics>div{padding:0 14px}.metrics strong{font-size:21px}.tag{font-size:12px}button{padding:8px 11px}.zone{padding:8px;gap:6px}.lamp{font-size:12px}.lamp svg{width:20px;height:20px}.lamp{padding:8px 2px}}
+</style></head>
+<body>
+<header><nav><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="#79e6c1" stroke-width="2.5" stroke-linecap="round"><path d="M6 22a12 12 0 0 1 24 0H6ZM10 27h16m-12 5h8M18 2v3M4 7l3 3m25-3-3 3"/></svg>智光随行 <small>LightFlow　/　V1.2</small></div><span class="tag" id="target">本机监控</span></nav></header>
+<main>
+<div class="title"><div><h1>视觉检测与照明控制</h1><p id="source">正在等待读取第一帧</p></div>
+<div class="actions"><button id="play">暂停检测</button><button id="end">结束实验</button></div></div>
+<div class="row">
+<section class="card live">
+<div class="head"><h2>检测画面</h2><span class="state" id="state">连接中</span></div>
+<div class="view"><span id="msg">等待读取画面</span><img hidden id="image" alt="当前帧人员检测框与分区边界"><span id="badge">第 0 帧</span></div>
+<div class="legend"><b style="--dot:#26b992">F　前区</b><b style="--dot:#efae32">M　中区</b><b style="--dot:#5e9eff">B　后区</b><span>圆点表示框中心</span></div>
+</section>
+<section class="card side">
+<div class="head"><h2>三区照明</h2><small id="ack">等待读取状态</small></div>
+<div class="total"><div><small>画面人数</small><strong id="total">—</strong></div><div><small>开启灯数</small><strong id="lit">—</strong></div></div>
+<div class="modes"><button id="auto" data-command="mode/auto">自动控制</button><button id="manual" data-command="mode/manual">手动控制</button></div>
+<div id="rooms"></div>
+<div class="tools"><button id="allOn" data-command="setAll?cmd=on">全部开启</button><button id="allOff" data-command="setAll?cmd=off">全部关闭</button></div>
+<div id="hint"></div><small id="tip" aria-live="polite"></small>
+</section></div>
+<section class="card metrics">
+<div><small>有效检测频率</small><strong id="hz">—</strong>Hz</div><div><small>推理耗时</small><strong id="infer">—</strong>ms</div>
+<div><small>通信耗时</small><strong id="comm">—</strong>ms</div><div><small>处理总耗时</small><strong id="response">—</strong>ms</div>
+</section>
+<div class="foot"><span id="events">正在写入本地实验记录</span><span id="trend">最近 60 次处理耗时</span><div id="chart"></div></div>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const bulb='<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 19c0-3-4-4-4-9a8 8 0 0 1 16 0c0 5-4 6-4 9zM11 22h6m-5 3h4M14 19v-7m-3-2 3 2 3-2"/></svg>'
+for(let i=0;i<3;i++){
+ const room=document.createElement('div');room.className='zone';room.id='zone'+i
+ room.innerHTML='<div><b>'+['前区','中区','后区'][i]+'</b><small id="people'+i+'">—</small></div>'
+ for(let j=1;j<=2;j++){
+  const n=2*i+j,btn=document.createElement('button')
+  btn.id='lamp'+n;btn.className='lamp';btn.innerHTML=bulb+'<span>灯 '+n+'</span>';btn.disabled=true
+  btn.onclick=()=>send('control?lamp='+n+'&cmd='+(btn.classList.contains('on')?'off':'on'));room.append(btn)
+ }
+ el('rooms').append(room)
+}
+let paused=false,last=null,done=false,version=0
+const pretty=x=>Number.isFinite(x)?x.toFixed(1):'—'
+function finish(msg){
+ done=true;el('state').textContent=msg;el('state').className='state warn'
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ el('hint').textContent='页面保留最后一次记录。详细数据见本地实验目录。'
+ el('image').hidden=true;el('msg').textContent=msg
+}
+async function refresh(){
+ if(done)return
+ const id=++version
+ try{
+  const res=await fetch('/live',{signal:AbortSignal.timeout(2400)})
+  if(!res.ok)throw Error('状态不可用')
+  const d=await res.json(),r=d.row,b=d.board
+  if(id!==version||done)return
+  paused=d.paused
+  el('play').textContent=paused?'继续检测':'暂停检测'
+  el('state').textContent=r.error_type?'检测或通信异常':paused?'已暂停':'运行中'
+  el('state').className='state'+(r.error_type||paused?' warn':'')
+  el('source').textContent=d.source+'　·　'+(r.device||'正在准备模型')+'　·　实验 '+d.name
+  el('target').textContent=b?'本机模拟器':d.target==='offline'?'只检测':'ESP32-S3'
+  el('ack').textContent=r.ack===1?'已收到回执':r.ack===0?'未确认':'未发送'
+  el('badge').textContent='第 '+((r.cycle??0)+1)+' 轮　·　源帧 '+(r.source_frame??'—')
+  if(r.frame_id!==last){
+    last=r.frame_id;el('image').hidden=!r.detection_valid
+    el('msg').textContent=r.detection_valid?'':r.frame_id?'无有效画面，未发送人数':'等待首帧'
+    if(r.detection_valid)el('image').src='/frame.jpg?id='+last
+  }
+  const people=[r.front_count,r.middle_count,r.back_count]
+  el('total').textContent=r.detection_valid?people.reduce((a,c)=>a+c,0):'—'
+  const lights=b?b.gpioLevels:r.lamp_states?.split('').map(Number),manual=b?b.manualMode:r.control_mode==='manual'
+  el('lit').textContent=lights?lights.reduce((a,c)=>a+c,0)+' / 6':'—'
+  for(let i=0;i<3;i++){
+   el('people'+i).textContent=r.detection_valid?people[i]+' 人':'未知'
+   el('zone'+i).classList.toggle('occupied',people[i]>0)
+  }
+  for(let i=1;i<=6;i++){
+    const btn=el('lamp'+i),on=!!lights?.[i-1];btn.classList.toggle('on',on)
+    btn.setAttribute('aria-pressed',String(on));btn.disabled=!b||!manual
+    btn.setAttribute('aria-label','灯 '+i+(lights?on?' 开':' 关':' 未知'))
+  }
+  el('manual').classList.toggle('active',manual)
+  el('auto').classList.toggle('active',!manual&&!!lights)
+  el('auto').disabled=el('manual').disabled=!b
+  el('allOff').disabled=el('allOn').disabled=!b||!manual
+  el('hint').textContent=r.error_type?r.error_detail:b?(manual?'已手动接管。点击灯号控制单灯，人数仍持续更新。':'自动模式按区域联动两盏灯。切回自动后，下一次有效检测将更新灯态。'):d.target==='offline'?'本次只统计人数，未连接灯光控制器。':'此处显示设备回读。手动操作请使用设备面板。'
+  el('hz').textContent=paused?'0.0':pretty(r.hz)
+  el('infer').textContent=pretty(r.inference_ms);el('comm').textContent=pretty(r.communication_ms)
+  el('response').textContent=pretty(r.response_ms)
+  el('events').textContent=(r.timestamp?.slice(11,19)||'')+'　已记录 '+(r.frame_id||0)+' 条　·　CSV + SQLite'
+  const peak=Math.max(1,...d.history.map(h=>h.ms||0))
+  el('chart').replaceChildren(...d.history.map(h=>{
+    const bar=document.createElement('i');bar.style.height=Math.max(8,(h.ms||0)/peak*100)+'%'
+    if(!h.ok)bar.style.background='#e79a33';bar.title=h.t+'　'+pretty(h.ms)+' ms';return bar
+  }))
+ }catch(e){if(id===version&&!done)finish('连接已结束')}
+}
+async function send(action){
+ try{
+  const r=await fetch('/action/'+action,{method:'POST'})
+  if(!r.ok)throw Error()
+  el('tip').textContent=''
+  if(action==='stop'){finish('实验已结束');return}
+  await refresh()
+ }catch{el('tip').textContent='操作未确认，请检查当前模式和连接。'}
+}
+el('play').onclick=()=>send(paused?'resume':'pause')
+el('end').onclick=()=>send('stop')
+document.querySelectorAll('[data-command]').forEach(b=>{b.disabled=true;b.onclick=()=>send(b.dataset.command)})
+async function poll(){await refresh();if(!done)setTimeout(poll,220)}
+poll()
+</script></body></html>

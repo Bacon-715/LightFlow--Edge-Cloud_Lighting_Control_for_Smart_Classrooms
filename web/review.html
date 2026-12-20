@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智光随行 V1.2 · 实验记录</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f5;color:#15343c;font:15px/1.65 "Segoe UI","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102f36;color:white;padding:34px 0}header div,main{max-width:1112px;width:93%;margin:auto}h1,h2,p{margin:0}
+header b{color:#88dfc4;letter-spacing:2px}h1{font-size:32px;margin:8px 0}header p{color:#c0d3d4}
+main{padding:26px 0 60px}nav{display:flex;gap:9px;flex-wrap:wrap}
+button{font:inherit;border:none;background:#dae5e6;color:#16363f;padding:8px 17px;border-radius:9px;cursor:pointer}
+button[aria-pressed=true]{background:#0a7062;color:white}
+section{background:white;border:1px solid #dce6e6;border-radius:16px;padding:24px;margin-top:18px}
+h2{font-size:19px}#top,.label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#ok{color:#076c58;background:#ddf5eb;border-radius:16px;padding:3px 13px}
+#ok.bad{color:#9e5018;background:#feefd0}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+#stats div{background:#f2f6f6;border-radius:9px;padding:16px}
+small,#meta,#hover,#extra,section p,footer{color:#526d73;font-size:14px}
+strong{display:block;font-size:26px;font-weight:620}
+#chart{position:relative;background:#f7faf9;margin:12px 0 6px;border-radius:10px}
+canvas{width:100%;height:224px;display:block}
+#hover{margin:6px 0 17px;font-variant-numeric:tabular-nums;min-height:24px}
+.legend{color:#0a7666;font-size:13px}.peak{color:#ac6409}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:9px 0 14px;white-space:nowrap}
+td,th{padding:10px 9px;text-align:right;border-bottom:1px solid #e4ebec}
+th{font-weight:600;color:#50666f}td:first-child,th:first-child{text-align:left}
+img{display:block;width:100%;margin:15px auto 0;border-radius:10px}
+details{margin-top:19px}summary{cursor:pointer;color:#0a7062}footer{padding:15px 2px}
+@media(max-width:710px){section{padding:15px}#stats{grid-template-columns:1fr 1fr}#stats div{padding:11px}strong{font-size:20px}h1{font-size:24px}button{font-size:14px;padding:8px 13px}body{font-size:14px}}
+</style></head>
+<body><header><div><b>LIGHTFLOW　/　V1.2</b><h1>智光随行 · 视觉与照明实验</h1>
+<p>按实验查看人数检测、通信回执与模拟输出。当前记录用于验证软件运行情况。</p></div></header>
+<main><nav id="tabs"></nav>
+<section><div id="top"><h2 id="run"></h2><span id="ok"></span></div><p id="meta"></p>
+<div id="stats"></div>
+<div class="label"><b>处理耗时随时间变化</b><span class="legend">━ 平均值　<span class="peak">━ 峰值</span>　单位 ms</span></div>
+<div id="chart"><canvas id="graph" aria-label="平均处理耗时和峰值折线图"></canvas></div><div id="hover">在图上移动鼠标或点按查看各时段</div>
+<div class="scroll"><table><thead><tr><th>计时范围</th><th>平均值</th><th>P95</th><th>最大值</th></tr></thead><tbody id="times"></tbody></table></div>
+<p id="extra"></p><p id="issues"></p>
+</section>
+<section id="faults"><h2>异常处理与灯态核对</h2><p>受控输入分别模拟采集失败、无效图像和 TCP 故障。六位数字依次对应灯 1 到 6，1 表示模拟开启。</p>
+<div class="scroll"><table><thead><tr><th>场景</th><th>检测</th><th>回执</th><th>模拟输出</th><th>判定</th></tr></thead><tbody>@@FAULTS@@</tbody></table></div>
+<p>丢失回执时控制器可能已经执行。结合状态回读判断灯态，避免把“未确认”直接记作“未执行”。</p></section>
+<section><h2>如何理解数据</h2><p>五图序列含生成式样图，竞赛 MP4 是演示素材。有效帧指成功处理的帧，不代表人数正确。耗时统计从启动推理到读取控制结果，包含控制端往返，不包括模型预热、视频等待和灯具发光。加速回放的处理速率不代表摄像头帧率。</p>
+<details><summary>查看监控页实测截图</summary>@@PHOTO@@</details></section>
+<footer>本地生成于 @@DATE@@　·　依据 CSV、SQLite 和实验审计文件汇总</footer></main>
+<script>
+const data=@@RUNS@@;
+const $=s=>document.getElementById(s);
+const graph=$('graph');
+let run=data[0],selected=-1;
+function paint(){
+ const dpr=devicePixelRatio||1,w=graph.clientWidth,h=graph.clientHeight;
+ graph.width=w*dpr;graph.height=h*dpr;
+ const c=graph.getContext('2d');c.scale(dpr,dpr)
+ const pts=run.series,n=pts.length,peak=Math.max(1,...pts.map(x=>x[3]));
+ const cap=Math.ceil(peak*1.08/4)*4;
+ const x=i=>44+(w-64)*(pts[i][0]+pts[i][1])/(2*run.elapsed_s),y=v=>h-32-(h-52)*v/cap;
+ c.font='12px Segoe UI, sans-serif';c.fillStyle='#536d74';
+ for(let k=0;k<5;k++){let v=cap*k/4;c.fillText(v,8,y(v)+4);c.strokeStyle='#dce8e5';c.beginPath();c.moveTo(44,y(v));c.lineTo(w-20,y(v));c.stroke()}
+ for(let k of [3,2]){c.strokeStyle=k===2?'#077366':'#d99a3f';c.lineWidth=1.8;c.beginPath();pts.forEach((p,i)=>c.lineTo(x(i),y(p[k])));c.stroke()}
+ c.fillText('0 s',44,h-9);c.textAlign='right';c.fillText(run.elapsed_s.toFixed(1)+' s',w-20,h-9);
+ if(selected>=0&&n){const p=pts[selected];c.strokeStyle='#203e43';c.lineWidth=1;c.beginPath();c.moveTo(x(selected),14);c.lineTo(x(selected),h-32);c.stroke();
+ $('hover').textContent=p[0]===p[1]?p[0].toFixed(2)+' 秒　处理耗时 '+p[2]+' ms':
+     p[0].toFixed(2)+' 至 '+p[1].toFixed(2)+' 秒　平均 '+p[2]+' ms　峰值 '+p[3]+' ms'}
+}
+function show(i){
+ run=data[i];selected=-1;
+ Array.from($('tabs').children).forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+ $('run').textContent=run.label;
+ $('ok').textContent=run.passed?(run.soak?'长测通过':'记录核验通过'):'需要复核';
+ $('ok').classList.toggle('bad',!run.passed);
+ $('meta').textContent=run.id+'　·　'+(run.fast?'加速回放':'按实际时间运行')+'　·　'+({simulator:'模拟器',board:'设备模式',offline:'仅检测'}[run.target]||'');
+ $('stats').replaceChildren();
+ for(let [key,v] of [['时长',run.elapsed_s>=60?(run.elapsed_s/60).toFixed(1)+' 分钟':run.elapsed_s.toFixed(2)+' 秒'],['有效记录 / 总记录',run.valid+' / '+run.rows],['有效频率',(run.effective_hz||0).toFixed(2)+' Hz'],['回执数',run.acks??'—']]){
+  let box=document.createElement('div');let label=document.createElement('small');label.textContent=key;
+  let value=document.createElement('strong');value.textContent=v;box.append(label,value);$('stats').append(box)
+ }
+ $('times').replaceChildren();
+ for(const [key,name] of [['inference_ms','人员检测'],['communication_ms','TCP 通信'],['response_ms','处理总耗时']]){
+  const row=$('times').insertRow();row.insertCell().textContent=name;
+  for(const k of ['mean','p95','max'])row.insertCell().textContent=run[key]?run[key][k].toFixed(2)+' ms':'—'
+ }
+ $('extra').textContent='错误记录 '+(run.errors??'—')+' 条　·　无效检测触发发送 '+(run.invalid_sent??'—')+' 次　·　相邻检测完成最大间隔 '+(run.max_gap_s??'—')+' 秒';
+ $('issues').textContent=run.issues.join(' / ');$('hover').textContent='在图上移动鼠标或点按查看各时段';paint()
+}
+graph.onpointermove=graph.onpointerdown=e=>{
+ const time=(e.offsetX-44)/(graph.clientWidth-64)*run.elapsed_s;
+ const distance=p=>Math.abs(.5*(p[0]+p[1])-time);
+ selected=run.series.reduce((i,p,j)=>distance(p)<distance(run.series[i])?j:i,0);
+ paint()
+};
+data.forEach((d,i)=>{const b=document.createElement('button');b.textContent=d.label;b.onclick=()=>show(i);$('tabs').append(b)});
+window.addEventListener('resize',paint);show(0)
+</script></body></html>
