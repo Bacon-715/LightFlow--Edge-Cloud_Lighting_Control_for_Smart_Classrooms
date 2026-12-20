@@ -21,6 +21,12 @@ def detect_people(image_path):
 
 def detect_image_bytes(image_bytes):
     """Decode an image in memory and return (front, middle, back) counts."""
+    result = predict_image_bytes(image_bytes)
+    return count_by_zone(result)
+
+
+def predict_image_bytes(image_bytes):
+    """Run one image with the same parameters for the UI and the evaluation script."""
     global _model
 
     if not image_bytes:
@@ -37,23 +43,24 @@ def detect_image_bytes(image_bytes):
             raise FileNotFoundError("请将 YOLOv8n 权重 yolov8n.pt 放在 pc/ 目录。")
         _model = YOLO(str(MODEL_PATH))
 
-    scale = image.shape[0] / BASE_HEIGHT
-    back_line = BACK_BOUNDARY * scale
-    middle_line = MIDDLE_BOUNDARY * scale
-    results = _model(
+    return _model(
         image, classes=[0], conf=0.20, iou=0.40, max_det=100, verbose=False, save=False
-    )
+    )[0]
 
-    front = middle = back = 0
-    for result in results:
-        if result.boxes is None:
-            continue
+
+def zone_index(center_y, height):
+    """Return 0=front, 1=middle, 2=back. Preserve the baseline boundaries."""
+    scale = height / BASE_HEIGHT
+    if center_y < BACK_BOUNDARY * scale:
+        return 2
+    if center_y < MIDDLE_BOUNDARY * scale:
+        return 1
+    return 0
+
+
+def count_by_zone(result):
+    counts = [0, 0, 0]
+    if result.boxes is not None:
         for _, top, _, bottom in result.boxes.xyxy.tolist():
-            center_y = (top + bottom) / 2
-            if center_y < back_line:
-                back += 1
-            elif center_y < middle_line:
-                middle += 1
-            else:
-                front += 1
-    return front, middle, back
+            counts[zone_index((top + bottom) / 2, result.orig_shape[0])] += 1
+    return tuple(counts)

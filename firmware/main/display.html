@@ -170,7 +170,10 @@
             align-items: center;
             margin-bottom: 20px;
         }
-        .btn-group { display: flex; gap: 12px; }
+        .btn-group { display:flex; flex-wrap:wrap; gap:12px; }
+.btn:disabled { opacity:0.45; cursor:not-allowed; }
+.sensor-value { overflow-wrap:anywhere; }
+@media (max-width:1120px) { .row { flex-wrap:wrap; } .col { min-width:min(100%,340px); } }
         .btn {
             background: #1e2a3e;
             border: none;
@@ -210,26 +213,25 @@
 <div class="dashboard">
     <h1>
         面向智慧教室的边云协同智能照明控制系统
+        <small id="connLabel">等待读取状态</small>
     </h1>
 
     <div class="mode-bar">
         <div class="btn-group">
             <button id="autoModeBtn" class="btn active">🤖 自动模式</button>
             <button id="manualModeBtn" class="btn">🖐️ 手动模式</button>
+            <button class="btn" id="allOnBtn" disabled>全开</button>
+            <button class="btn" id="allOffBtn" disabled>全关</button>
         </div>
         <div>
-            <select id="sceneSelect">
-                <option value="random">🎲 随机变化</option>
-                <option value="camera">📷 摄像头预览</option>
-            </select>
-            <button id="applySceneBtn" class="btn" style="margin-left: 8px;">应用场景</button>
+            <button id="applySceneBtn" class="btn">摄像头预览</button>
         </div>
     </div>
 
     <!-- AI 自然语言控灯（需 light_tool.py :9000 在PC端运行） -->
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:20px;padding:12px 20px;background:rgba(59,130,246,0.08);border-radius:16px;border:1px solid rgba(59,130,246,0.2);">
         <span style="color:#60a5fa;font-weight:600;white-space:nowrap;">🤖 AI 控灯</span>
-        <input id="aiInput" type="text" placeholder="输入自然语言指令，如：关闭前区灯、考试模式、全开..."
+        <input id="aiInput" type="text" maxlength="300" placeholder="输入自然语言指令，如：关闭前区灯、考试模式、全开..."
                style="flex:1;background:#1e2a3e;border:1px solid #3b82f6;padding:8px 16px;border-radius:40px;color:white;font-size:0.9rem;outline:none;"
                onkeydown="if(event.key==='Enter')askAI()">
         <button class="btn" onclick="askAI()" style="background:#3b82f6;">发送</button>
@@ -257,7 +259,7 @@
         <div class="col">
             <div class="card">
                 <div class="card-title">
-                    <span>🏫 教室横向布局 (左→中→右)</span>
+                    <span>🏫 教室分区（前区、中区、后区）</span>
                 </div>
                 <div class="classroom-container">
                     <canvas id="classCanvas" width="500" height="400" style="width:100%; height:auto;"></canvas>
@@ -286,13 +288,12 @@
 <script>
     // ---------- 全局数据 ----------
     let lampStates = {1: false, 2: false, 3: false, 4: false, 5: false, 6: false};
-    let occupiedArea = 0;
+    const ESP = '';
     let lightLevel = 1;
     let peopleCount = [0,0,0];
     // ✅ 新增：标记当前是否为手动模式
     let isManualMode = false;
 
-    const areaToLamps = {1: [1,2], 2: [3,4], 3: [5,6]};
     const areaNames = {1: "前区 (灯1,2)", 2: "中区 (灯3,4)", 3: "后区 (灯5,6)"};
 
     const canvas = document.getElementById('classCanvas');
@@ -301,9 +302,9 @@
     const height = canvas.height = 400;
 
     const zones = [
-        { name: '前区', y: 60, h: 90, areaId: 1, color: '#2c5f8a' },
-        { name: '中区', y: 170, h: 90, areaId: 2, color: '#2c5f8a' },
-        { name: '后区', y: 280, h: 90, areaId: 3, color: '#2c5f8a' }
+        { name: '前区', y: 60, h: 90, areaId: 1 },
+        { name: '中区', y: 170, h: 90, areaId: 2 },
+        { name: '后区', y: 280, h: 90, areaId: 3 }
     ];
     const podium = { x: 180, y: 20, w: 140, h: 30 };
 
@@ -322,7 +323,7 @@
             const w = width - 120;
             const y = zone.y;
             const h = zone.h;
-            if (occupiedArea === zone.areaId) {
+            if (peopleCount[zone.areaId-1] > 0) {
                 ctx.fillStyle = '#2c5f8a';
                 ctx.shadowBlur = 8;
                 ctx.shadowColor = '#3b82f6';
@@ -341,7 +342,7 @@
             ctx.fillStyle = '#ffd966';
             ctx.fillText(`👥 ${people} 人`, x+w-70, y+35);
             if (people > 0) {
-                for (let i=0; i<people; i++) {
+                for (let i=0; i<Math.min(people,10); i++) {
                     ctx.beginPath();
                     ctx.arc(x+40+i*35, y+h-25, 10, 0, 2*Math.PI);
                     ctx.fillStyle = '#f97316';
@@ -381,138 +382,91 @@
         container.innerHTML = html;
     }
 
-    // ✅ 新增：灯泡点击事件处理函数
-    async function handleLampClick(lampNum) {
-        // 自动模式下直接返回，不执行任何操作
-        if (!isManualMode) {
-            alert('请先切换到手动模式，才能手动控制灯泡！');
-            return;
-        }
-
-        // 切换灯泡状态：当前亮就关，当前关就开
-        const currentState = lampStates[lampNum];
-        const cmd = currentState ? 'off' : 'on';
-
-        try {
-            // 发送和curl命令完全一样的请求
-            const resp = await fetch(`/control?lamp=${lampNum}&cmd=${cmd}`);
-            const result = await resp.json();
-
-            if (result.success) {
-                console.log(`控制成功：灯${lampNum} ${cmd}`);
-                // 控制成功后立刻刷新状态，更新UI
-                await fetchStatus();
-            } else {
-                alert(`控制失败：${result.error}`);
-            }
-        } catch (err) {
-            alert('控制请求失败，请检查后端服务是否正常运行');
-            console.error(err);
-        }
+    function updateSensorPanel(){
+        const lit = Object.keys(lampStates).filter(i => lampStates[i]);
+        const rows = [
+            ['光照等级（模拟）', ['暗','中','强'][lightLevel] || '未知'],
+            ...peopleCount.map((count,i) => [areaNames[i+1], count + ' 人']),
+            [isManualMode ? '手动输出' : '自动输出', lit.length ? '灯 ' + lit.join(', ') : '全灭']
+        ];
+        document.getElementById('sensorPanel').innerHTML = rows.map(([label,value]) =>
+            `<div class="sensor-item"><div class="sensor-label">${label}</div><div class="sensor-value">${value}</div></div>`
+        ).join('');
     }
 
-    function updateSensorPanel() {
-        const panel = document.getElementById('sensorPanel');
-        const lightMap = {0: '🌙 暗 (需要高亮度)', 1: '☁️ 中 (正常亮度)', 2: '☀️ 强 (降低亮度)'};
-        const lightDesc = lightMap[lightLevel] || '未知';
-        let areaHtml = '';
-        for (let i=1; i<=3; i++) {
-            const people = peopleCount[i-1] || 0;
-            const status = people > 0 ? `👥 ${people} 人` : '🪑 无人';
-            areaHtml += `
-                <div class="sensor-item">
-                    <div class="sensor-label">📍 ${areaNames[i]}</div>
-                    <div class="sensor-value">${status}</div>
-                </div>
-            `;
-        }
-        panel.innerHTML = `
-            <div class="sensor-item">
-                <div class="sensor-label">🌞 环境光照等级</div>
-                <div class="sensor-value">${lightDesc}</div>
-            </div>
-            ${areaHtml}
-            <div class="sensor-item">
-                <div class="sensor-label">📊 当前决策依据</div>
-                <div class="sensor-value">${occupiedArea===0 ? '全区域无人 → 全灭' : `${areaNames[occupiedArea]}有人 → 亮灯${areaToLamps[occupiedArea]?.join(',')}`}</div>
-            </div>
-        `;
+    function allowManual(enabled){
+        document.getElementById('allOnBtn').disabled = !enabled;
+        document.getElementById('allOffBtn').disabled = !enabled;
     }
 
-    async function fetchStatus() {
-        try {
-            const resp = await fetch('/status');
-            const data = await resp.json();
-            for (let i=1; i<=6; i++) {
-                lampStates[i] = data[i] === true || data[i] === 'true';
-            }
-            occupiedArea = data.occupiedArea || 0;
-            lightLevel = (data.lightLevel !== undefined) ? data.lightLevel : 1;
-            if (data.peopleCount && data.peopleCount.length >= 3) {
-                peopleCount = data.peopleCount;
-            } else {
-                peopleCount = [0,0,0];
-                if (occupiedArea >=1 && occupiedArea <=3) peopleCount[occupiedArea-1] = 1;
-            }
-            // ✅ 新增：同步更新当前模式状态
+    let statusRequest = 0;
+    async function fetchStatus(){
+        const seq = ++statusRequest;
+        try{
+            const response = await fetch(ESP+'/status', {cache:'no-store',signal:AbortSignal.timeout(1800)});
+            const data = await response.json();
+            if(seq !== statusRequest)return;
+            if(!response.ok || !Array.isArray(data.peopleCount) || data.peopleCount.length !== 3 ||
+               !data.peopleCount.every(n => Number.isInteger(n) && n >= 0)) throw new Error('无效人数');
+            for(let i=1;i<=6;i++)lampStates[i]=data[i]===true||data[i]==='true';
+            lightLevel = data.lightLevel;
+            peopleCount = data.peopleCount;
             isManualMode = data.manualMode === true || data.manualMode === 'true';
-            document.getElementById('autoModeBtn').classList.toggle('active', !isManualMode);
-            document.getElementById('manualModeBtn').classList.toggle('active', isManualMode);
-
+            document.getElementById('autoModeBtn').classList.toggle('active',!isManualMode);
+            document.getElementById('manualModeBtn').classList.toggle('active',isManualMode);
+            allowManual(isManualMode);
             updateLampsUI();
             drawClassroom();
             updateSensorPanel();
-        } catch (err) {
-            document.getElementById('sensorPanel').innerHTML = '<div class="sensor-item">⚠️ 无法连接后端</div>';
+            document.getElementById('connLabel').textContent='ESP32 已连接';
+        }catch(e){
+            if(seq !== statusRequest)return;
+            isManualMode = false;
+            allowManual(false);
+            document.getElementById('connLabel').textContent='设备离线';
+            document.getElementById('sensorPanel').textContent='无法读取当前状态，请检查 SmartLight 连接。';
+            document.getElementById('lampsGrid').textContent='灯态未知';
+            document.getElementById('energyStats').textContent='灯态比例暂不可用';
+            document.querySelectorAll('.mode-bar .active').forEach(el=>el.classList.remove('active'));
+            ctx.clearRect(0,0,canvas.width,canvas.height);
         }
     }
 
-    async function fetchStats() {
-        try {
-            const resp = await fetch('/stats');
-            const data = await resp.json();
-            document.getElementById('energyStats').textContent =
-                `当前熄灯比例 ${data.savedPercent.toFixed(1)}%`;
-        } catch(e) {
-            document.getElementById('energyStats').textContent = '灯态比例暂不可用';
+    async function fetchStats(){
+        try{
+            const data = await (await fetch(ESP+'/stats',{signal:AbortSignal.timeout(1800)})).json();
+            document.getElementById('energyStats').textContent=`当前熄灯比例 ${data.savedPercent.toFixed(1)}%`;
+        }catch(e){
+            document.getElementById('energyStats').textContent='灯态比例暂不可用';
         }
     }
 
-    function applyScene() {
-        const scene = document.getElementById('sceneSelect').value;
-        if (scene === 'camera') { openCamera(); return; }
-        alert(`演示场景切换: ${scene}。实际场景由模拟器/后端控制。`);
-    }
-
-    async function setMode(mode) {
-        try {
-            const url = mode === 'manual'
-                ? '/mode/manual'
-                : '/mode/auto';
-            const resp = await fetch(url);
-            const result = await resp.json();
-
-            if (mode === 'manual') {
-                document.getElementById('manualModeBtn').classList.add('active');
-                document.getElementById('autoModeBtn').classList.remove('active');
-                isManualMode = true;
-                alert('已切换到手动模式，可以点击灯泡手动控制！');
-            } else {
-                document.getElementById('autoModeBtn').classList.add('active');
-                document.getElementById('manualModeBtn').classList.remove('active');
-                isManualMode = false;
-                alert('已切换到自动模式，手动控制已禁用！');
-            }
-            // 切换模式后刷新状态，更新灯泡的可点击状态
+    async function controlDevice(path, mode){
+        try{
+            const data = await (await fetch(ESP+path,{cache:'no-store',signal:AbortSignal.timeout(2500)})).json();
+            if(mode ? data.mode !== mode : !data.success) throw new Error(data.error || '设备未确认');
+        }catch(e){
+            alert('操作未确认，请检查连接及当前模式。'+e.message);
+        }finally{
             await fetchStatus();
-        } catch (err) {
-            alert('切换模式失败，请检查 Server 是否启动');
         }
     }
+
+    function setMode(mode){
+        return controlDevice('/mode/'+mode,mode);
+    }
+
+    function handleLampClick(n){
+        if(!isManualMode)return;
+        return controlDevice(`/control?lamp=${n}&cmd=${lampStates[n]?'off':'on'}`);
+    }
+
+    document.getElementById('allOnBtn').addEventListener('click',()=>controlDevice('/setAll?cmd=on'));
+    document.getElementById('allOffBtn').addEventListener('click',()=>controlDevice('/setAll?cmd=off'));
 
     document.getElementById('autoModeBtn').addEventListener('click', () => setMode('auto'));
     document.getElementById('manualModeBtn').addEventListener('click', () => setMode('manual'));
-    document.getElementById('applySceneBtn').addEventListener('click', applyScene);
+    document.getElementById('applySceneBtn').addEventListener('click', openCamera);
 
     // AI 自然语言控灯 — 调用 light_tool.py :9000 后端
     async function askAI(){
@@ -556,10 +510,10 @@
         if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
     }
 
-    setInterval(fetchStatus, 500);
+    async function pollStatus(){ await fetchStatus(); setTimeout(pollStatus,500); }
     setInterval(fetchStats, 3000);
-    fetchStatus();
-    fetchStats();
+    pollStatus();
+fetchStats();
 </script>
 </body>
 </html>

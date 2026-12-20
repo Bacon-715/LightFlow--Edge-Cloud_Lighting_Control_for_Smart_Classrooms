@@ -122,7 +122,10 @@ canvas { background:#1e2a3a; border-radius:20px; width:100%; height:auto; box-sh
 .sensor-label { font-weight:500; display:flex; align-items:center; gap:10px; }
 .sensor-value { font-family:monospace; font-size:1.3rem; font-weight:bold; background:#00000040; padding:4px 12px; border-radius:40px; color:#7dd3fc; }
 .mode-bar { display:flex; gap:12px; flex-wrap:wrap; justify-content:space-between; align-items:center; margin-bottom:20px; }
-.btn-group { display:flex; gap:12px; }
+.btn-group { display:flex; flex-wrap:wrap; gap:12px; }
+.btn:disabled { opacity:0.45; cursor:not-allowed; }
+.sensor-value { overflow-wrap:anywhere; }
+@media (max-width:1120px) { .row { flex-wrap:wrap; } .col { min-width:min(100%,340px); } }
 .btn {
     background:#1e2a3e; border:none; padding:8px 20px; border-radius:40px;
     font-weight:600; color:white; cursor:pointer; transition:0.2s;
@@ -154,15 +157,16 @@ select { background:#1e2a3e; border:1px solid #3b82f6; padding:8px 16px; border-
 
 <div class="mode-bar">
     <div class="btn-group">
-        <button id="autoModeBtn" class="btn active" onclick="setMode('auto')">🤖 自动模式</button>
-        <button id="manualModeBtn" class="btn" onclick="setMode('manual')">🖐️ 手动模式</button>
+        <button id="autoModeBtn" class="btn active">🤖 自动模式</button>
+        <button id="manualModeBtn" class="btn">🖐️ 手动模式</button>
+        <button class="btn" id="allOnBtn" disabled>全开</button>
+        <button class="btn" id="allOffBtn" disabled>全关</button>
     </div>
     <div>
         <select id="sceneSelect" onchange="handleScene(this.value)">
             <option value="">-- 应用场景 --</option>
             <option value="upload">📤 上传图片检测</option>
             <option value="camera">📷 摄像头预览</option>
-            <option value="random">🎲 随机变化</option>
         </select>
     </div>
 </div>
@@ -170,7 +174,7 @@ select { background:#1e2a3e; border:1px solid #3b82f6; padding:8px 16px; border-
 <!-- AI 自然语言控灯 -->
 <div style="display:flex;gap:12px;align-items:center;margin-bottom:20px;padding:12px 20px;background:rgba(59,130,246,0.08);border-radius:16px;border:1px solid rgba(59,130,246,0.2);">
     <span style="color:#60a5fa;font-weight:600;white-space:nowrap;">🤖 AI 控灯</span>
-    <input id="aiInput" type="text" placeholder="输入自然语言指令,如：关闭前区灯、考试模式、全开..."
+    <input id="aiInput" type="text" maxlength="300" placeholder="输入自然语言指令,如：关闭前区灯、考试模式、全开..."
            style="flex:1;background:#1e2a3e;border:1px solid #3b82f6;padding:8px 16px;border-radius:40px;color:white;font-size:0.9rem;outline:none;"
            onkeydown="if(event.key==='Enter')askAI()">
     <button class="btn" onclick="askAI()" style="background:#3b82f6;">发送</button>
@@ -212,7 +216,7 @@ select { background:#1e2a3e; border:1px solid #3b82f6; padding:8px 16px; border-
 <div class="upload-box">
     <span class="icon">🖼️</span>
     <p>拖拽图片到这里 或 点击下方按钮</p>
-    <input type="file" id="fileInput" accept="image/*" onchange="handleUpload(this.files[0])">
+    <input type="file" id="fileInput" accept="image/jpeg,image/png" onchange="handleUpload(this.files[0]);this.value=''">
     <button class="btn" onclick="document.getElementById('fileInput').click()">选择图片</button>
     <button class="btn" style="background:#3b82f6;margin-left:8px;" onclick="closeUpload()">关闭</button>
     <div id="uploadResult">
@@ -225,9 +229,8 @@ select { background:#1e2a3e; border:1px solid #3b82f6; padding:8px 16px; border-
 <script>
 const ESP = 'http://192.168.4.1';
 let lampStates = {1:false,2:false,3:false,4:false,5:false,6:false};
-let occupiedArea = 0, lightLevel = 1, isManualMode = false;
+let lightLevel = 1, isManualMode = false;
 let peopleCount = [0,0,0];
-const areaToLamps = {1:[1,2],2:[3,4],3:[5,6]};
 const areaNames = {1:"前区",2:"中区",3:"后区"};
 
 const canvas = document.getElementById('classCanvas');
@@ -256,7 +259,7 @@ function drawClassroom(){
     ctx.beginPath(); ctx.moveTo(W/2,py+ph+2); ctx.lineTo(W/2,zoneDefs[0].y-2); ctx.stroke(); ctx.setLineDash([]);
 
     zoneDefs.forEach(z=>{
-        const zx=32,zw=W-64,zy=z.y,zh=z.h,people=peopleCount[z.areaId-1]||0,active=occupiedArea===z.areaId;
+        const zx=32,zw=W-64,zy=z.y,zh=z.h,people=peopleCount[z.areaId-1]||0,active=people>0;
         ctx.fillStyle=active?'rgba(59,130,246,0.12)':'#2d3e5a'; roundRect(zx,zy,zw,zh,10); ctx.fill();
         ctx.strokeStyle=active?'rgba(59,130,246,0.35)':'#4a5b6e'; ctx.lineWidth=active?1.5:1; roundRect(zx,zy,zw,zh,10); ctx.stroke();
 
@@ -266,7 +269,7 @@ function drawClassroom(){
         ctx.font='500 14px "Segoe UI",system-ui,sans-serif'; ctx.fillStyle=active?'#cbd5e1':'#64748b'; ctx.fillText('人',zx+zw-16,zy+30);
 
         if(people>0){
-            const dotR=5,gapX=24,gapY=16,maxPerRow=Math.floor((zw-32)/gapX),totalRows=Math.ceil(people/maxPerRow);
+            const dotR=4,gapX=24,gapY=10,maxPerRow=Math.floor((zw-32)/gapX),totalRows=Math.ceil(people/maxPerRow);
             const dotTop=zy+42,dotH=zh-52,rowStartY=dotTop+(dotH-(totalRows-1)*gapY)/2;
             for(let r=0;r<totalRows;r++){
                 const cols=(r===totalRows-1&&people%maxPerRow!==0)?(people%maxPerRow):maxPerRow;
@@ -287,69 +290,92 @@ function updateLampsUI(){
     document.getElementById('lampsGrid').innerHTML=html;
 }
 
-async function handleLampClick(n){
-    if(!isManualMode){alert('请先切换到手动模式');return;}
-    let cmd=lampStates[n]?'off':'on';
-    for(let retry=0;retry<3;retry++){
-        try{
-            let r=await(await fetch(`${ESP}/control?lamp=${n}&cmd=${cmd}`)).json();
-            if(r.success){await fetchStatus();return;}
-            else{alert('控制失败：'+r.error);return;}
-        }catch(e){
-            if(retry===2)alert('控制失败，请确认已连接 SmartLight WiFi');
-            else await new Promise(r=>setTimeout(r,300));
-        }
-    }
-}
-
 function updateSensorPanel(){
-    let panel=document.getElementById('sensorPanel');
-    let lightMap={0:'🌙 暗',1:'☁️ 中',2:'☀️ 强'};
-    let html=`<div class="sensor-item"><div class="sensor-label">🌞 环境光照等级</div><div class="sensor-value">${lightMap[lightLevel]||'未知'}</div></div>`;
-    for(let i=1;i<=3;i++){
-        let p=peopleCount[i-1]||0;
-        html+=`<div class="sensor-item"><div class="sensor-label">📍 ${areaNames[i]}</div><div class="sensor-value">${p>0?`👥 ${p} 人`:'🪑 无人'}</div></div>`;
-    }
-    html+=`<div class="sensor-item"><div class="sensor-label">📊 当前决策依据</div><div class="sensor-value">${occupiedArea===0?'全灭':`${areaNames[occupiedArea]} · 灯${areaToLamps[occupiedArea]?.join(',')}`}</div></div>`;
-    panel.innerHTML=html;
+    const lit = Object.keys(lampStates).filter(i => lampStates[i]);
+    const rows = [
+        ['光照等级（模拟）', ['暗','中','强'][lightLevel] || '未知'],
+        ...peopleCount.map((count,i) => [areaNames[i+1], count + ' 人']),
+        [isManualMode ? '手动输出' : '自动输出', lit.length ? '灯 ' + lit.join(', ') : '全灭']
+    ];
+    document.getElementById('sensorPanel').innerHTML = rows.map(([label,value]) =>
+        `<div class="sensor-item"><div class="sensor-label">${label}</div><div class="sensor-value">${value}</div></div>`
+    ).join('');
 }
 
+function allowManual(enabled){
+    document.getElementById('allOnBtn').disabled = !enabled;
+    document.getElementById('allOffBtn').disabled = !enabled;
+}
+
+let statusRequest = 0;
 async function fetchStatus(){
+    const seq = ++statusRequest;
     try{
-        let data=await(await fetch(ESP+'/status')).json();
+        const response = await fetch(ESP+'/status', {cache:'no-store',signal:AbortSignal.timeout(1800)});
+        const data = await response.json();
+        if(seq !== statusRequest)return;
+        if(!response.ok || !Array.isArray(data.peopleCount) || data.peopleCount.length !== 3 ||
+           !data.peopleCount.every(n => Number.isInteger(n) && n >= 0)) throw new Error('无效人数');
         for(let i=1;i<=6;i++)lampStates[i]=data[i]===true||data[i]==='true';
-        occupiedArea=data.occupiedArea||0;
-        lightLevel=(data.lightLevel!==undefined)?data.lightLevel:1;
-        if(data.peopleCount&&data.peopleCount.length>=3)peopleCount=data.peopleCount;
-        isManualMode=data.manualMode===true||data.manualMode==='true';
+        lightLevel = data.lightLevel;
+        peopleCount = data.peopleCount;
+        isManualMode = data.manualMode === true || data.manualMode === 'true';
         document.getElementById('autoModeBtn').classList.toggle('active',!isManualMode);
         document.getElementById('manualModeBtn').classList.toggle('active',isManualMode);
-        updateLampsUI();drawClassroom();updateSensorPanel();
-        document.getElementById('connLabel').innerHTML='🟢 ESP32 已连接';
+        allowManual(isManualMode);
+        updateLampsUI();
+        drawClassroom();
+        updateSensorPanel();
+        document.getElementById('connLabel').textContent='ESP32 已连接';
     }catch(e){
-        document.getElementById('connLabel').innerHTML='🔌 等待 ESP32...';
+        if(seq !== statusRequest)return;
+        isManualMode = false;
+        allowManual(false);
+        document.getElementById('connLabel').textContent='设备离线';
+        document.getElementById('sensorPanel').textContent='无法读取当前状态，请检查 SmartLight 连接。';
+        document.getElementById('lampsGrid').textContent='灯态未知';
+        document.getElementById('energyStats').textContent='灯态比例暂不可用';
+        document.querySelectorAll('.mode-bar .active').forEach(el=>el.classList.remove('active'));
+        ctx.clearRect(0,0,canvas.width,canvas.height);
     }
 }
 
 async function fetchStats(){
     try{
-        let data=await(await fetch(ESP+'/stats')).json();
+        const data = await (await fetch(ESP+'/stats',{signal:AbortSignal.timeout(1800)})).json();
         document.getElementById('energyStats').textContent=`当前熄灯比例 ${data.savedPercent.toFixed(1)}%`;
-    }catch(e){}
+    }catch(e){
+        document.getElementById('energyStats').textContent='灯态比例暂不可用';
+    }
 }
 
-async function setMode(mode){
-    await fetch(ESP+'/mode/'+mode);
-    document.getElementById('autoModeBtn').classList.toggle('active',mode==='auto');
-    document.getElementById('manualModeBtn').classList.toggle('active',mode==='manual');
-    await fetchStatus();
+async function controlDevice(path, mode){
+    try{
+        const data = await (await fetch(ESP+path,{cache:'no-store',signal:AbortSignal.timeout(2500)})).json();
+        if(mode ? data.mode !== mode : !data.success) throw new Error(data.error || '设备未确认');
+    }catch(e){
+        alert('操作未确认，请检查连接及当前模式。'+e.message);
+    }finally{
+        await fetchStatus();
+    }
 }
+
+function setMode(mode){
+    return controlDevice('/mode/'+mode,mode);
+}
+
+function handleLampClick(n){
+    if(!isManualMode)return;
+    return controlDevice(`/control?lamp=${n}&cmd=${lampStates[n]?'off':'on'}`);
+}
+
+document.getElementById('allOnBtn').addEventListener('click',()=>controlDevice('/setAll?cmd=on'));
+document.getElementById('allOffBtn').addEventListener('click',()=>controlDevice('/setAll?cmd=off'));
 
 function handleScene(val){
     document.getElementById('sceneSelect').value='';
     if(val==='upload')openUpload();
     else if(val==='camera')openCamera();
-    else if(val==='random')alert('演示场景切换: 随机变化。实际场景由YOLO检测控制。');
 }
 
 function openUpload(){
@@ -380,7 +406,6 @@ async function handleUpload(file){
                 let total=(data.front||0)+(data.mid||0)+(data.back||0);
                 document.getElementById('upResult').textContent=`👥 共 ${total} 人`;
                 document.getElementById('upDetail').textContent=`前区 ${data.front||0} 人 | 中区 ${data.mid||0} 人 | 后区 ${data.back||0} 人`;
-                document.getElementById('uploadOverlay').classList.remove('show');
                 await fetchStatus();
             }
         }catch(e){document.getElementById('upResult').textContent='❌ 失败: '+e.message;}
@@ -390,9 +415,10 @@ async function handleUpload(file){
 
 document.getElementById('autoModeBtn').addEventListener('click',()=>setMode('auto'));
 document.getElementById('manualModeBtn').addEventListener('click',()=>setMode('manual'));
-setInterval(fetchStatus,1000);
+async function pollStatus(){ await fetchStatus(); setTimeout(pollStatus,1000); }
 setInterval(fetchStats,5000);
-fetchStatus();fetchStats();
+pollStatus();
+fetchStats();
 async function askAI(){
     const inp=document.getElementById('aiInput'),reply=document.getElementById('aiReply');
     if(!inp||!reply)return;
@@ -513,11 +539,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             send_counts(counts)
         except OSError:
-            self._json({"error": "已完成检测，未能发送到 ESP32。请检查 SmartLight 连接。"}, 502)
+            self._json({"error": "已完成检测，未收到控制板确认。请检查 SmartLight 连接和固件版本。"}, 502)
             return
 
-        front, mid, back = counts
-        self._json({"front": front, "mid": mid, "back": back})
+        front, middle, back = counts
+        self._json({"front": front, "mid": middle, "back": back})
 
     def _json(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")

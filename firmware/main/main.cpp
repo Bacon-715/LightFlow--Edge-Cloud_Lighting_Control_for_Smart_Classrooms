@@ -4,8 +4,10 @@
 // ==========================================
 
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -14,6 +16,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_system.h"
+#include "esp_app_desc.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -36,9 +39,9 @@ static const int LED_GPIO_MAP[6] = {1, 2, 3, 4, 5, 6};
 
 struct LedState {
     bool  lampStates[6];        // LED 1-6 on/off
-    int   areaPeople[4];        // people count: [1]=left, [2]=mid, [3]=right
+    int   areaPeople[4];        // [1]=front, [2]=middle, [3]=back
     bool  manualMode;           // Keep lamp states while processing occupancy updates.
-    int   occupiedArea;         // 1-3 = which area has people
+    int   occupiedArea;         // Most populated area (first on ties), or 0 when empty.
     int   lightLevel;           // ambient light (simulated, 0-2)
 };
 static LedState g_st = {
@@ -49,7 +52,7 @@ static LedState g_st = {
 static SemaphoreHandle_t g_mutex = NULL;
 
 static void gpio_write_safe(int gpio, bool on) {
-    gpio_set_level((gpio_num_t)gpio, on ? 1 : 0);
+    ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)gpio, on ? 1 : 0));
 }
 
 void led_init_all() {
@@ -57,23 +60,28 @@ void led_init_all() {
         int gpio = LED_GPIO_MAP[i];
         gpio_config_t cfg = {
             .pin_bit_mask = (1ULL << gpio),
-            .mode         = GPIO_MODE_OUTPUT,
+            .mode         = GPIO_MODE_INPUT_OUTPUT,
             .pull_up_en   = GPIO_PULLUP_DISABLE,
             .pull_down_en = GPIO_PULLDOWN_DISABLE,
             .intr_type    = GPIO_INTR_DISABLE,
         };
-        gpio_config(&cfg);
+        ESP_ERROR_CHECK(gpio_config(&cfg));
         gpio_write_safe(gpio, false);
     }
 }
 
 void led_self_test() {
-    // Blink each LED once to confirm wiring
+    // Sample the pad, not the requested state. This cannot verify an external load.
     for (int i = 0; i < 6; i++) {
-        gpio_write_safe(LED_GPIO_MAP[i], true);
+        gpio_num_t pin = (gpio_num_t)LED_GPIO_MAP[i];
+        gpio_write_safe(pin, true);
         vTaskDelay(pdMS_TO_TICKS(200));
-        gpio_write_safe(LED_GPIO_MAP[i], false);
+        int high = gpio_get_level(pin);
+        gpio_write_safe(pin, false);
         vTaskDelay(pdMS_TO_TICKS(100));
+        int low = gpio_get_level(pin);
+        ESP_LOGI(TAG, "GPIO %d readback HIGH=%d LOW=%d %s", (int)pin, high, low,
+                 (high == 1 && low == 0) ? "PASS" : "FAIL");
     }
 }
 
@@ -92,10 +100,6 @@ static void set_area_leds(int area, bool on) {
     set_led(base + 2, on);
 }
 
-static void all_leds_off() {
-    for (int i = 1; i <= 6; i++) set_led(i, false);
-}
-
 // ===================== WiFi AP =====================
 
 static void wifi_event_handler(void *arg, esp_event_base_t base,
@@ -110,12 +114,13 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
 }
 
 void wifi_init_ap() {
-    esp_netif_init();
-    esp_event_loop_create_default();
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_ap();
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    esp_wifi_init(&cfg);
+    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                         &wifi_event_handler, NULL, NULL);
@@ -127,9 +132,12 @@ void wifi_init_ap() {
     ap_cfg.ap.authmode = WIFI_AUTH_OPEN;
     ap_cfg.ap.max_connection = 4;
 
-    esp_wifi_set_mode(WIFI_MODE_AP);
-    esp_wifi_set_config(WIFI_IF_AP, &ap_cfg);
-    esp_wifi_start();
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    uint8_t ap_mac[6];
+    ESP_ERROR_CHECK(esp_wifi_get_mac(WIFI_IF_AP, ap_mac));
+    ESP_LOGI(TAG, "AP BSSID " MACSTR, MAC2STR(ap_mac));
 
     ESP_LOGI(TAG, "WiFi AP started: SSID=SmartLight, IP=192.168.4.1");
 }
@@ -142,6 +150,7 @@ static void add_cors(httpd_req_t *req) {
 
 static esp_err_t send_json(httpd_req_t *req, const char *json) {
     add_cors(req);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, json, strlen(json));
     return ESP_OK;
@@ -160,7 +169,7 @@ static esp_err_t h_root(httpd_req_t *req) {
 static esp_err_t h_display(httpd_req_t *req) {
     add_cors(req);
     httpd_resp_set_type(req, "text/html");
-    size_t len = display_html_end - display_html_start;
+    size_t len = display_html_end - display_html_start - 1; // EMBED_TXTFILES includes NUL
     httpd_resp_send(req, (const char *)display_html_start, len);
     return ESP_OK;
 }
@@ -168,10 +177,13 @@ static esp_err_t h_display(httpd_req_t *req) {
 static esp_err_t h_status(httpd_req_t *req) {
     char json[512];
     xSemaphoreTake(g_mutex, portMAX_DELAY);
+    int levels[6];
+    for (int i = 0; i < 6; ++i) levels[i] = gpio_get_level((gpio_num_t)LED_GPIO_MAP[i]);
     snprintf(json, sizeof(json),
         "{\"1\":%s,\"2\":%s,\"3\":%s,\"4\":%s,\"5\":%s,\"6\":%s,"
         "\"occupiedArea\":%d,\"peopleCount\":[%d,%d,%d],"
-        "\"lightLevel\":%d,\"manualMode\":%s}",
+        "\"lightLevel\":%d,\"manualMode\":%s,\"firmware\":\"%s\","
+        "\"gpioLevels\":[%d,%d,%d,%d,%d,%d]}",
         g_st.lampStates[0] ? "true" : "false",
         g_st.lampStates[1] ? "true" : "false",
         g_st.lampStates[2] ? "true" : "false",
@@ -181,7 +193,8 @@ static esp_err_t h_status(httpd_req_t *req) {
         g_st.occupiedArea,
         g_st.areaPeople[1], g_st.areaPeople[2], g_st.areaPeople[3],
         g_st.lightLevel,
-        g_st.manualMode ? "true" : "false");
+        g_st.manualMode ? "true" : "false", esp_app_get_description()->version,
+        levels[0], levels[1], levels[2], levels[3], levels[4], levels[5]);
     xSemaphoreGive(g_mutex);
     return send_json(req, json);
 }
@@ -207,8 +220,9 @@ static esp_err_t h_control(httpd_req_t *req) {
         httpd_query_key_value(qbuf, "cmd", cmd, sizeof(cmd)) != ESP_OK) {
         return send_json(req, "{\"error\":\"missing lamp/cmd params\"}");
     }
-    int lamp = atoi(lamp_str);
-    if (lamp < 1 || lamp > 6) return send_json(req, "{\"error\":\"lamp must be 1-6\"}");
+    if (strlen(lamp_str) != 1 || lamp_str[0] < '1' || lamp_str[0] > '6')
+        return send_json(req, "{\"error\":\"lamp must be 1-6\"}");
+    int lamp = lamp_str[0] - '0';
     if (strcmp(cmd, "on") != 0 && strcmp(cmd, "off") != 0) {
         return send_json(req, "{\"error\":\"cmd must be on or off\"}");
     }
@@ -267,7 +281,8 @@ void http_server_start() {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
     cfg.ctrl_port   = 32768; // avoid conflict
-    httpd_start(&g_httpd, &cfg);
+    cfg.lru_purge_enable = true;
+    ESP_ERROR_CHECK(httpd_start(&g_httpd, &cfg));
 
     httpd_uri_t uris[] = {
         {.uri = "/",             .method = HTTP_GET, .handler = h_root,    .user_ctx = NULL},
@@ -280,19 +295,19 @@ void http_server_start() {
         {.uri = "/mode/auto",    .method = HTTP_GET, .handler = h_mode,    .user_ctx = NULL},
     };
     for (int i = 0; i < sizeof(uris)/sizeof(uris[0]); i++) {
-        httpd_register_uri_handler(g_httpd, &uris[i]);
+        ESP_ERROR_CHECK(httpd_register_uri_handler(g_httpd, &uris[i]));
     }
     ESP_LOGI(TAG, "HTTP server started on port 80");
 }
 
 // ===================== TCP Server (port 8888) =====================
 
-void handle_people_count(int left, int mid, int right) {
+void handle_people_count(int front, int middle, int back) {
     xSemaphoreTake(g_mutex, portMAX_DELAY);
 
-    g_st.areaPeople[1] = left;
-    g_st.areaPeople[2] = mid;
-    g_st.areaPeople[3] = right;
+    g_st.areaPeople[1] = front;
+    g_st.areaPeople[2] = middle;
+    g_st.areaPeople[3] = back;
 
     // Keep occupancy visible when manual mode owns the lamp state.
     if (!g_st.manualMode) {
@@ -312,7 +327,38 @@ void handle_people_count(int left, int mid, int right) {
     g_st.occupiedArea = maxArea;
 
     xSemaphoreGive(g_mutex);
-    ESP_LOGI(TAG, "People: L=%d M=%d R=%d → occupiedArea=%d", left, mid, right, maxArea);
+    ESP_LOGI(TAG, "People: front=%d middle=%d back=%d occupiedArea=%d",
+             front, middle, back, maxArea);
+}
+
+// One ASCII record per connection. FIN terminates the record; a timeout never does.
+static bool receive_counts(int client, int counts[3]) {
+    struct timeval timeout = {1, 0};
+    if (setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0)
+        return false;
+    char msg[64] = {};
+    size_t used = 0;
+    while (used < sizeof(msg)) {
+        int n = recv(client, msg + used, sizeof(msg) - used, 0);
+        if (n < 0) return false;
+        if (n == 0) break;
+        used += n;
+    }
+    if (used == 0 || used == sizeof(msg) || memchr(msg, '\0', used)) return false;
+    if (msg[used - 1] == '\n') msg[--used] = '\0';
+    if (used && msg[used - 1] == '\r') msg[--used] = '\0';
+    if (!strcmp(msg, "area 0") || !strcmp(msg, "area 0 count 0")) return true;
+    if (strncmp(msg, "people ", 7)) return false;
+    const char *p = msg + 7;
+    for (int i = 0; i < 3; ++i) {
+        if (*p < '0' || *p > '9') return false;
+        do {
+            counts[i] = 10 * counts[i] + (*p++ - '0');
+            if (counts[i] > 100) return false; // max_det in pc/detect.py
+        } while (*p >= '0' && *p <= '9');
+        if (i < 2 && *p++ != ' ') return false;
+    }
+    return *p == '\0' && counts[0] + counts[1] + counts[2] <= 100;
 }
 
 static void tcp_server_task(void *pv) {
@@ -330,34 +376,36 @@ static void tcp_server_task(void *pv) {
     if (bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         ESP_LOGE(TAG, "TCP bind failed"); close(sock); vTaskDelete(NULL); return;
     }
-    listen(sock, 3);
+    if (listen(sock, 3) < 0) {
+        ESP_LOGE(TAG, "TCP listen failed: %d", errno);
+        close(sock);
+        vTaskDelete(NULL);
+        return;
+    }
     ESP_LOGI(TAG, "TCP server listening on port 8888");
 
+    int last_accept_error = 0;
     while (1) {
         struct sockaddr_in cli = {};
         socklen_t cliLen = sizeof(cli);
         int client = accept(sock, (struct sockaddr *)&cli, &cliLen);
-        if (client < 0) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
-
-        char buf[128] = {};
-        int n = recv(client, buf, sizeof(buf) - 1, 0);
-        close(client);
-        if (n <= 0) continue;
-
-        buf[n] = '\0';
-        // Parse "people L M R"
-        char cmd[16] = {};
-        int l = 0, m = 0, r = 0;
-        if (sscanf(buf, "%15s %d %d %d", cmd, &l, &m, &r) >= 4) {
-            if (strcmp(cmd, "people") == 0) {
-                handle_people_count(l, m, r);
-            }
-        } else if (strncmp(buf, "area 0", 6) == 0) {
-            // Legacy "area 0 count 0" → turn all off
-            xSemaphoreTake(g_mutex, portMAX_DELAY);
-            if (!g_st.manualMode) all_leds_off();
-            xSemaphoreGive(g_mutex);
+        if (client < 0) {
+            const int code = errno;
+            if (code != last_accept_error) ESP_LOGW(TAG, "TCP accept failed: %d", code);
+            last_accept_error = code;
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
         }
+        last_accept_error = 0;
+
+        int counts[3] = {};
+        if (receive_counts(client, counts)) {
+            handle_people_count(counts[0], counts[1], counts[2]);
+            send(client, "OK\n", 3, 0);
+        } else {
+            send(client, "ERR\n", 4, 0);
+        }
+        close(client);
     }
 }
 
@@ -365,14 +413,11 @@ static void tcp_server_task(void *pv) {
 
 extern "C" void app_main() {
     // Init NVS
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        nvs_flash_init();
-    }
+    ESP_ERROR_CHECK(nvs_flash_init());
 
     // Init mutex
     g_mutex = xSemaphoreCreateMutex();
+    configASSERT(g_mutex);
 
     // Init GPIO LEDs
     led_init_all();
