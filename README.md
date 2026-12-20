@@ -1,21 +1,35 @@
 # 智光随行 · LightFlow
 
-**面向智慧教室的分区照明控制系统 · V1.3**
+**面向智慧教室的分区照明控制系统 · V1.3.1**
 
 LightFlow 在电脑上用 YOLOv8n 检测人员，统计教室前、中、后三区人数。每区联动两路灯具输出，电脑按区独立决定何时关灯，通过本机模拟器或配套的 ESP32-S3 固件执行。默认有人即开，持续有效报零满 60 秒才关灯。采集失败、推理失败与通信中断不会被当成无人。
 
-[版本更新](CHANGELOG.md) · [防误关策略与实验](docs/CONTROL.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
+[版本更新](CHANGELOG.md) · [跟踪与延时实验](docs/TRACKING.md) · [防误关策略与实验](docs/CONTROL.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
 
 ## 版本导航
 
 | 版本 | 主要更新 | 验证范围 |
 | --- | --- | --- |
+| [V1.3.1](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3.1) | SORT、ByteTrack、BoT-SORT 对照，低分续接和自适应延时 V2 | 公开行人序列、项目视频与合成场景，实地效果待验证 |
 | [V1.3](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3) | 三区延时、防误关、通信保护、离线对照与逐帧复算 | 电脑端和模拟器验证，固件已编译，实板待测 |
 | [V1.2](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.2) | 连续视频、摄像头接口、软件模拟器、实时监控和实验审计 | 电脑端与本机模拟器连续运行两小时 |
 | [V1.1](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.1) | 固件自检、六路电平回读、通信回执与手动接管 | ESP32-S3 裸板，未接外置灯具 |
 | [V1.0](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.0) | 静态图片检测、三区六灯联动与控制面板 | 竞赛原型整理版 |
 
-## 先比较 16 种关灯策略
+## V1.3.1 跟踪与自适应延时
+
+[下载离线交互报告](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/download/v1.3.1/LightFlow-v1.3.1-tracking.html)后直接用浏览器打开。它提供场景时间轴、延时策略取舍和匿名轨迹指标，不包含原始录像。
+
+默认保留无跟踪及固定 60 秒策略。用下列命令试用新方案。需要自备视频及本地模型，见下文的运行说明。
+
+```bash
+python -m pip install -r pc/requirements.txt -r pc/requirements-tracking.txt
+python run_video.py --source classroom.mp4 --tracker bytetrack --policy adaptive-v2 --delay 60 --open
+```
+
+高分候选直接用于控灯。低分框须接续同区域的已确认轨迹，连续最多 30 秒。自适应延时 V2 依据近期漏检恢复和此前连续有人时间，将等待时间限定在 60～120 秒。项目视频没有人工占用标注，暂不据此改动默认策略。详见[实验设计、结果和复现命令](docs/TRACKING.md)。
+
+## 复现 V1.3 的 16 种关灯策略
 
 用 Python 3.11 在仓库根目录运行，无需模型、视频、开发板或第三方库。
 
@@ -60,10 +74,12 @@ python run_video.py --source classroom.mp4 --rate 4 --loop --duration 180 --open
 
 | 选项 | 作用 |
 | --- | --- |
-| `--policy` | 可选 `immediate`、`delay`（默认）、`vote` 或 `adaptive` |
+| `--policy` | 可选 `immediate`、`delay`（默认）、`vote`、`adaptive` 或 `adaptive-v2` |
 | `--delay 60`、`--zone-delays 30 60 120` | 统一延时或分别指定前、中、后区的延时，单位为秒 |
 | `--vote-window 5`、`--max-gap 1.5` | 投票窗口帧数和连续观测允许的最大间隔秒数 |
-| `--source lesson` | 项目样图演示，10 秒后为空教室，默认在约第 70 秒关灯 |
+| `--source lesson` | 样图演示，10 秒后为空教室。固定延时演示长 76 秒，自适应 V2 演示长 90 秒 |
+| `--tracker` | `none`（默认）、`sort`、`bytetrack` 或 `botsort` |
+| `--track-low 0.10 --weak-limit 30` | 跟踪候选低阈值及单条轨迹连续低分续接秒数上限 |
 | `--target simulator` | 默认使用本机模拟器与动态端口 |
 | `--target offline` | 只检测，不发送控制指令 |
 | `--target board` | 连接真实设备，默认使用 `192.168.4.1`。操作前请核对硬件、负载及隔离环境 |

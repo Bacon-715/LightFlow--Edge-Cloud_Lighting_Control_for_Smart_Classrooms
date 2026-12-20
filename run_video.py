@@ -21,6 +21,16 @@ def arguments(argv=None):
     defaults = json.loads((ROOT / "config/default.json").read_text(encoding="utf-8-sig"))
     p = argparse.ArgumentParser(description="智光随行 V1.3 • 默认运行样图序列和本机模拟器。")
     p.add_argument("--policy", choices=MODES, help="立即关灯、延时、投票加延时或自适应延时")
+    p.add_argument(
+        "--tracker",
+        choices=("none", "sort", "bytetrack", "botsort"),
+        default="none",
+        help="可选跟踪器，原始高分框直通控灯",
+    )
+    p.add_argument(
+        "--weak-limit", type=float, default=30.0, help="同轨迹连续低分续接的秒数上限，0 禁用"
+    )
+    p.add_argument("--track-low", type=float, default=0.10, help="二次匹配低阈值，需低于 --conf")
     p.add_argument("--delay", type=float, help="基础关灯延时（秒）")
     p.add_argument(
         "--zone-delays",
@@ -33,7 +43,9 @@ def arguments(argv=None):
     p.add_argument("--max-gap", type=float, help="连续样本最大允许间隔（秒）")
     src = p.add_mutually_exclusive_group()
     src.add_argument(
-        "--source", default="demo", help="本地视频文件、demo（12 秒）或 lesson（76 秒）"
+        "--source",
+        default="demo",
+        help="本地视频文件、demo（12 秒）或 lesson（76 秒，自适应 V2 为 90 秒）",
     )
     src.add_argument("--camera", type=int, help="明确指定摄像头编号，如 0")
     p.add_argument("--device", choices=["cpu", "auto", "0", "cuda:0"])
@@ -71,6 +83,14 @@ def arguments(argv=None):
         Settings.from_args(a)
     except ValueError as e:
         p.error(str(e))
+    if not 0 <= a.weak_limit <= 120:
+        p.error("--weak-limit 必须在 0～120 秒之间")
+    if (
+        not math.isfinite(a.track_low)
+        or not 0 <= a.track_low <= 1
+        or (a.tracker != "none" and a.track_low >= a.conf)
+    ):
+        p.error("跟踪时需满足 0 ≤ --track-low < --conf ≤ 1")
     if not re.fullmatch(r"[\w-]{1,80}", a.name):
         p.error("实验名请仅使用中英文、数字、下划线或连字符")
     if a.open:

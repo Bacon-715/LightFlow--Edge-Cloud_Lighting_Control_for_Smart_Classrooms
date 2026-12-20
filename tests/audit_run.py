@@ -87,10 +87,23 @@ def inspect(db, file, config, summary, report):
     records = db.execute("SELECT * FROM frames ORDER BY frame_id")
     fields_schema = tuple(next(reader, []))
     if (
-        fields_schema not in (FIELDS, FIELDS + ("decision",))
+        fields_schema not in (FIELDS, FIELDS + ("decision",), FIELDS + ("decision", "tracking"))
         or tuple(c[0] for c in records.description) != fields_schema
     ):
         raise ValueError("CSV 或 SQLite 的字段名称、数量或次序不符")
+    association = None
+    if config.get("tracker", "none") != "none":
+        from tracking import Tracker
+
+        association = Tracker(
+            config["tracker"],
+            config["tracker_rate"],
+            config["conf"],
+            config["track_low"],
+            config["max_gap"],
+            config.get("weak_limit"),
+        )
+        report.update(tracker=config["tracker"], track_frames=0, weak_promotions=0)
     v3 = config.get("protocol") == 3
     if v3:
         logic = Lighting(Settings.from_args(SimpleNamespace(**config)))
@@ -128,6 +141,10 @@ def inspect(db, file, config, summary, report):
         if not row["detection_valid"]:
             if any(row[k] is not None for k in CONTROL) or row.get("decision") is not None:
                 invalid_sent += 1
+            if row.get("tracking") is not None:
+                raise ValueError("无效帧带有跟踪结果")
+            if association:
+                association.restart()
             if v3:
                 logic.reset()
                 last = None
@@ -145,6 +162,54 @@ def inspect(db, file, config, summary, report):
         zones = [b[5] for b in boxes]
         if tuple(zones.count(z) for z in range(3)) != counts:
             raise ValueError(f"第 {i} 行检测框分区与人数不一致")
+        if association:
+            info = json.loads(row["tracking"])
+            if info["method"] != config["tracker"] or type(info["reset"]) is not bool:
+                raise ValueError(f"第 {i} 行跟踪方法不符")
+            if i == 1 and not info["reset"]:
+                raise ValueError("首帧未重置跟踪器")
+            if info["reset"]:
+                association.restart()
+            if config["control_clock"] == "source" and config.get("source_frames"):
+                expected = (
+                    row["cycle"] * config["source_frames"] + row["source_frame"] - 1
+                ) / config["source_fps"]
+                if abs(info["at"] - expected) > 1e-5:
+                    raise ValueError(f"第 {i} 行跟踪时间不符")
+            duration(info["ms"])
+            candidates = info["candidates"]
+            tracks, keep = association.step(info["at"], candidates, info["height"])
+            from vision import zone_index
+
+            expected = [
+                [
+                    *(round(a, 2) for a in b[:4]),
+                    round(b[4], 5),
+                    zone_index((b[1] + b[3]) / 2, info["height"]),
+                ]
+                for j in keep
+                for b in [candidates[j]]
+            ]
+            actual_tracks = [[t.id, t.index, *t.rect] for t in tracks]
+            if (
+                info["keep"] != keep
+                or expected != boxes
+                or len(info["tracks"]) != len(tracks)
+                or any(
+                    len(b) != 6
+                    or a[:2] != b[:2]
+                    or any(
+                        not math.isclose(x, y, abs_tol=1e-4, rel_tol=1e-6)
+                        for x, y in zip(a[2:], b[2:])
+                    )
+                    for a, b in zip(actual_tracks, info["tracks"])
+                )
+            ):
+                raise ValueError(f"第 {i} 行跟踪关联或控灯框复算不一致")
+            report["track_frames"] += len(tracks)
+            report["weak_promotions"] += sum(candidates[j][4] < association.high for j in keep)
+        elif row.get("tracking") is not None:
+            raise ValueError(f"第 {i} 行意外的跟踪记录")
         for key in TIMES:
             if key == "communication_ms" and target == "offline":
                 continue
@@ -161,6 +226,8 @@ def inspect(db, file, config, summary, report):
             if not row.get("decision"):
                 raise ValueError(f"第 {i} 行缺少决策记录")
             rec = json.loads(row["decision"])
+            if association and rec["time"] != info["at"]:
+                raise ValueError(f"第 {i} 行跟踪与控制时钟不一致")
             if not isinstance(rec, dict) or any(
                 type(rec[k]) is not int or rec[k] < minimum
                 for k, minimum in (("epoch", 1), ("seq", 1), ("stamp", 0))
@@ -313,6 +380,8 @@ def audit(directory, soak=False):
             inspect(db, file, config, summary, report)
     except (
         AttributeError,
+        ImportError,
+        RuntimeError,
         OSError,
         sqlite3.Error,
         csv.Error,

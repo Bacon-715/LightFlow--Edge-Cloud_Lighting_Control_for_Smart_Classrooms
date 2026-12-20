@@ -1,10 +1,10 @@
 """Deterministic, causal lighting decisions. There is no clock or transport in this module."""
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
 
-MODES = ("immediate", "delay", "vote", "adaptive")
+MODES = ("immediate", "delay", "vote", "adaptive", "adaptive-v2")
 DARK = "000000"
 
 
@@ -55,6 +55,17 @@ class _Memory:
     since: float | None = None
     risk_until: float = -1
     hold: float = 0.0
+    visible_since: float | None = None
+    recovered_at: float | None = None
+    recovered_gap: float = 0.0
+
+    def adaptive_delay(self, at, base):
+        """Freeze the duration at the first zero. Both contributions are in seconds."""
+        visible = 0.0 if self.visible_since is None else at - self.visible_since
+        decay = 0.0 if self.recovered_at is None else max(0.0, 1 - (at - self.recovered_at) / base)
+        presence = min(base / 2, visible)
+        repeat = min(base / 2, 2 * self.recovered_gap) * decay
+        return min(600.0, base + presence + repeat)
 
 
 @dataclass(frozen=True)
@@ -119,6 +130,13 @@ class Lighting:
         z = self.zones[i]
         z.votes.append(n > 0)
         if n > 0:
+            if cfg.policy == "adaptive-v2":
+                if z.first_zero is not None and pair != "00":
+                    z.recovered_gap = at - z.first_zero
+                    z.recovered_at = at
+                    z.visible_since = at
+                elif z.visible_since is None:
+                    z.visible_since = at
             if z.first_zero is not None and at - z.first_zero <= cfg.delays[i] and pair != "00":
                 z.risk_until = at + 30.0
             z.first_zero = z.since = None
@@ -135,6 +153,8 @@ class Lighting:
             z.hold = cfg.delays[i]
             if cfg.policy == "adaptive" and at < z.risk_until:
                 z.hold = min(600.0, 2 * z.hold)
+            elif cfg.policy == "adaptive-v2":
+                z.hold = z.adaptive_delay(at, cfg.delays[i])
         remaining = z.hold - (at - z.since)
         if remaining > 1e-9:
             return (
@@ -144,4 +164,6 @@ class Lighting:
                 "extended" if z.hold > cfg.delays[i] else "waiting",
             )
         z.since = z.first_zero = None
+        z.visible_since = z.recovered_at = None
+        z.recovered_gap = 0.0
         return "00", "empty", 0.0, "confirmed"

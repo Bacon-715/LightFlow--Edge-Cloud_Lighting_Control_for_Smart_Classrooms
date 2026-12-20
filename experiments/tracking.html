@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智光随行 · V1.3.1 跟踪与延时实验</title>
+<style>
+:root{--ink:#152f38;--muted:#526f77;--line:#d7e5e5;--teal:#027464;--red:#ba4449;--gold:#995503;--tint:#e1f3ed}
+*{box-sizing:border-box}
+body{margin:0;background:#f1f6f5;color:var(--ink);font:15px/1.6 "Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#112f38;color:white}
+.wrap{width:min(1136px,94vw);margin:auto}
+.top,.row,nav,.switch,.fields,.key{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top,.row{justify-content:space-between}
+.top{padding:20px 0 8px;color:#9edfd1;letter-spacing:.05em;font-size:13px}
+.top svg{vertical-align:middle;margin-right:9px}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,2.8vw,34px);font-weight:650;letter-spacing:.025em;text-wrap:balance}
+h2{font-size:19px}
+header p{color:#cae0e1;margin:4px 0 16px}
+button,select{font:inherit;color:inherit;border-radius:8px;cursor:pointer;border:1px solid var(--line);padding:7px 11px;background:white}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #24a492;outline-offset:2px}
+nav{gap:6px}
+nav button{padding:11px 18px;border:0;background:transparent;color:#ceebea;font-size:15px;font-weight:bold;border-radius:9px 9px 0 0}
+nav button.active{background:#f1f6f5;color:var(--teal)}
+main{padding:20px 0 0}
+label,.muted,footer,.note{font-size:13px;color:var(--muted)}
+.fields{gap:13px;margin-bottom:16px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px}
+select{font-size:15px;color:var(--ink);max-width:100%}
+.fields button{margin-left:auto}
+button:hover:not(nav button),.switch button.active{border-color:#208c78;color:var(--teal);background:var(--tint)}
+.switch{gap:5px;font-size:13px}
+.switch button{padding:5px 12px}
+.card,.kpis article{background:white;border-radius:14px;border:1px solid var(--line);box-shadow:0 2px 3px #162a3803}
+.card{padding:20px 24px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.kpis article{padding:13px 18px}
+.kpis b{display:block;font-size:29px;line-height:1.45;color:var(--teal)}
+.kpis article:nth-child(3) b{color:var(--gold)}
+.kpis small{color:var(--muted);display:block;font-size:13px}
+#desc{margin:9px 0 16px}
+.pill{background:var(--tint);color:#046558;font-weight:500;font-size:12px;border-radius:6px;padding:4px 9px}
+.track,.axis,.scrub{display:grid;grid-template-columns:105px 1fr;align-items:center;gap:12px;margin:10px 0;font-size:14px}
+.axis{font-size:12px;color:var(--muted)}.ticks{display:flex;justify-content:space-between}
+.rail{height:22px;background:#e8edef;position:relative;overflow:hidden;display:flex;border-radius:4px;cursor:crosshair}
+.rail i{flex:none}
+.rail:after{content:'';position:absolute;left:var(--pos);height:100%;width:2px;background:#0d2e41;box-shadow:0 0 0 1px white}
+#instant{font-weight:bold;color:var(--teal)}
+input{accent-color:var(--teal);width:100%;margin:0}
+#detail,.callout{padding:10px 14px;background:#ecf6f4;color:#254e57;border-left:3px solid var(--teal);margin:10px 0;font-size:14px}
+.key{color:var(--muted);font-size:13px;gap:4px 16px}
+.key span:before{content:'';display:inline-block;background:var(--c);width:11px;height:11px;border-radius:3px;margin-right:6px}
+.scroller{overflow:auto;margin:12px 0}
+table{border-collapse:separate;border-spacing:0;min-width:100%;white-space:nowrap;font-size:14px;text-align:right}
+td,th{padding:9px 12px;border-bottom:1px solid #e3eaea}
+th{font-size:13px;color:var(--muted)}
+thead tr{background:#f2f7f7}tbody tr{background:white}
+td:first-child,th:first-child{position:sticky;left:0;text-align:left;background:inherit;z-index:1}
+tr.chosen{background:#e4f4ef;color:#0e564c;font-weight:600}
+.bar{display:block;border-radius:3px;padding:3px 7px;background:linear-gradient(to left,var(--col) var(--part),transparent var(--part))}
+.note{line-height:1.85;margin-top:10px}
+footer{padding:3px 0 24px}
+[hidden]{display:none!important}
+@media(max-width:760px){
+ body{font-size:14px}
+ .top{font-size:11px}
+ .top svg{width:20px;margin-right:5px}
+ header p{font-size:13px}
+ nav{flex-wrap:nowrap;gap:0}
+ nav button{flex:1;font-size:13px;white-space:nowrap;padding:11px 3px}
+ .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .fields button{margin-left:0;grid-column:1/-1}
+ select{font-size:14px;padding:7px 5px}
+ .kpis{grid-template-columns:1fr 1fr;gap:8px}
+ .kpis article{padding:10px 12px}.kpis b{font-size:23px}.kpis small{font-size:12px}
+ .card{padding:14px 12px}
+ h2{font-size:17px}
+ .track,.axis,.scrub{grid-template-columns:74px 1fr;gap:6px;font-size:12px}
+ .rail{height:20px}
+ .axis{font-size:10px}
+ th,td{padding:8px 6px;font-size:12px}
+ .switch button{padding:5px 9px}
+ #detail,.callout{font-size:13px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="top"><strong><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" width="26"><path d="M4 20a12 12 0 1 1 24 0zM8 24h16M12 28h8M16 1v3M3 5l3 3M29 5l-3 3"/></svg>LIGHTFLOW　/　智光随行</strong><span>V1.3.1　·　离线实验</span></div>
+<h1>人员跟踪与延时关灯</h1>
+<p>发生遮挡时，灯还亮着吗？离场后又多亮了多久？</p>
+<nav><button class="active" data-tab="play">场景回放</button><button data-tab="delay">延时对照</button><button data-tab="tracks">跟踪评测</button></nav>
+</div></header>
+<main class="wrap">
+<section id="play">
+<div class="fields">
+<label>模拟场景<select id="case"></select></label>
+<label>跟踪方法<select id="method"></select></label>
+<label>输入方式<select id="mode"><option value="lighting">保留高分框</option><option value="tracker">仅跟踪输出</option></select></label>
+<label>关灯策略<select id="policy"></select></label>
+<button id="reset">重置回放</button>
+</div>
+<div id="cards" class="kpis"></div>
+<div class="card">
+<div class="row"><h2>灯光时间轴　<span class="pill">合成场景 · 4 Hz</span></h2><div class="switch" id="zones"></div></div>
+<p id="desc" class="muted"></p>
+<div id="chart"></div>
+<div class="scrub"><span id="instant"></span><input aria-label="时间轴" id="time" type="range" min="0" step=".25"></div>
+<div id="detail"></div><div class="key" id="key"></div>
+<p class="note">点击时间条或拖动滑块查看该时刻。上方四个指标合计本场景三区，时间轴仅显示选中区域。基线为无跟踪、固定延时 60 秒。</p>
+</div>
+<div class="card"><div class="row"><h2>同一策略下的跟踪对照</h2><span class="muted">汇总全部 7 个合成场景</span></div><div class="scroller" id="same"></div><div class="note">“保留高分框”将本帧达到 0.20 的候选直接用于控制。同轨迹、同区的低分框最多接续 30 秒。纯跟踪可能错过新进入的人员。两种输入都不把预测框当成真实观察。</div></div>
+</section>
+<section id="delay" hidden>
+<div class="fields">
+<label>场景组<select id="set"><option value="randomized">48 组随机模拟</option><option value="selection">8 组原选参场景</option><option value="stress">4 组压力场景</option><option value="reference">40 秒参考算例</option></select></label>
+<label>采样频率<select id="rate"><option value="2">2 Hz</option><option value="4" selected>4 Hz</option><option value="8">8 Hz</option></select></label>
+</div>
+<div class="kpis" id="compare"></div>
+<div class="card"><div class="row"><h2>同一批人员观察，七种关灯方案</h2><span class="pill">脚本模拟 · 无跟踪</span></div><div class="scroller" id="policies"></div>
+<div id="trade" class="callout"></div>
+<p class="note">V2 在首次有效报零时确定等待时长。以 60 秒为下限，连续有人时长和最近一次漏检恢复各可增加最多 30 秒。超长遮挡仍可能导致误关。40 秒算例在第 40 秒截止，无法观察完整长延时。</p></div>
+<div class="card"><div class="row"><h2>低分框可以续接多久？</h2><span class="pill">ByteTrack · 自适应 V2</span></div>
+<p class="note">假设第 10 秒起连续出现弱检测。分别模拟人仍在座位、人员已离开两种情况，每种使用 9 种时长。观察相同，实际占用不同。</p>
+<div class="scroller" id="weak"></div><p class="note">30 秒仅用于可选跟踪模式的连续低分证据。达到上限后，仍按各区关灯策略重新计时。表内均为模拟结果。</p></div>
+</section>
+<section id="tracks" hidden>
+<div class="card">
+<div class="row"><h2>公开行人序列　<span class="pill">MOT17 · FRCNN</span></h2><div id="speeds" class="switch"></div></div>
+<p class="note" id="count"></p>
+<div id="mot" class="scroller"></div><p id="association" class="callout"></p>
+<p class="note">在 IoU ≥ 0.5 下，对标注和输出作一对一匹配。相邻帧同号覆盖率以连续出现的标注对为分母，漏检也计入分母。换号率只在两帧均匹配成功的标注对上计算。两者需要结合看。无跟踪时没有轨迹编号。</p>
+<p class="note">项目内部指标，未使用官方榜单评测。SORT 为本地实现，BoT-SORT 未启用相机运动补偿和外观重识别。耗时 P95 是本机单次回放中每帧的关联与筛选开销，不含视频解码、检测和评分。公开行人序列只用于比较轨迹表现。</p>
+</div>
+<div class="card">
+<div class="row"><h2>项目竞赛视频　<span class="pill">YOLOv8n · 未标注</span></h2><div class="switch" id="cliprate"></div></div>
+<div class="scroller" id="clip"></div>
+<p class="note">同一份低阈值候选，保留高分框后使用固定 60 秒延时。“低分补入”按框累计。灯秒按各灯开启时长求和，截止最后一个采样时刻。缺少逐区占用真值，不能由这段视频计算真实误关率或节能率。</p>
+</div>
+</section>
+<footer>1 区秒表示一个区域持续 1 秒。首亮前的等待与已点亮后的误关分开统计。全部结果均不涉及实际灯具电量。</footer>
+</main>
+<script type="application/json" id="records">@@DATA@@</script>
+<script>
+const D=JSON.parse(document.querySelector('#records').textContent),$=id=>document.getElementById(id),val=id=>$(id).value;
+const names={none:'无跟踪',sort:'SORT','byte-high':'ByteTrack 仅高分',bytetrack:'ByteTrack',botsort:'BoT-SORT'};
+const policies={immediate:'立即关灯',fixed60:'固定 60 秒',legacy60:'旧自适应','v2-60':'自适应 V2',fixed75:'固定 75 秒',fixed90:'固定 90 秒',fixed120:'固定 120 秒'};
+const fmt=n=>n==null?'—':Number(n).toLocaleString('zh-CN',{maximumFractionDigits:3}), pct=n=>n==null?'—':Number(n).toFixed(2)+'%';
+const colors={yes:'#0b806d',off:'#e6edef',on:'#377ea6',false:'#cc484e',extra:'#f0b445',entry:'#9870bb'};
+const words={yes:'有人',off:'无人或灯灭',on:'有人亮灯',false:'有人误关',extra:'空区亮灯',entry:'入场未亮'};
+const options=(id,obj)=>$(id).replaceChildren(...Object.entries(obj).map(([k,v])=>new Option(v,k)));
+const buttons=(id,obj,selected,cb)=>{
+ $(id).replaceChildren(...Object.entries(obj).map(([k,v])=>{
+ const b=document.createElement('button');b.textContent=v;b.classList.toggle('active',String(selected)===k);
+ b.onclick=()=>{buttons(id,obj,k,cb);cb(k)};return b
+ }))
+};
+const cards=(id,labels)=>$(id).innerHTML=labels.map(([k,value,hint])=>'<article><small>'+k+'</small><b>'+fmt(value)+'</b><small>'+hint+'</small></article>').join('');
+const table=(id,headers,rows,selected)=>$(id).innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr class="'+(r[0]===selected?'chosen':'')+'">'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+function bar(r,all,k,c){
+ const v=+r[k],max=Math.max(1,...all.map(t=>+t[k]));
+ return '<span class="bar" style="--part:'+100*v/max+'%;--col:'+c+'">'+fmt(v)+'</span>'
+}
+function compareTable(id,rows,label,selected){
+ table(id,[id==='same'?'方法':'策略','误关次数','误关区秒','空亮区秒','入场未亮区秒','切换次数'],rows.map(r=>[label(r),fmt(r.false_off_events),bar(r,rows,'false_off_zone_s','#f8d7d7'),bar(r,rows,'empty_on_zone_s','#fae3b7'),fmt(r.entry_dark_zone_s),fmt(r.lamp_switches)]),selected)
+}
+options('case',Object.fromEntries(Object.keys(D.cases).map(k=>[k,k])));
+options('method',names);options('policy',policies);
+$('key').innerHTML=Object.entries(colors).map(([k,c])=>'<span style="--c:'+c+'">'+words[k]+'</span>').join('');
+let zone=0,segments=[],end=380;
+function metrics(a){
+ let wrong=0,idle=0,start=0,count=0,latest=[];
+ for(const s of a){s[7].forEach((code,i)=>{
+  const len=s[1]-s[0];
+  if(code==='false'){wrong+=len;if(latest[i]!=='false')count++}
+  if(code==='extra')idle+=len;
+  if(code==='entry')start+=len;
+  latest[i]=code;
+ })}
+ return [count,wrong,idle,start]
+}
+function render(focus){
+ const name=val('case'),method=val('method'),policy=val('policy'),mode=val('mode');
+ const traces=D.timeline[name],a=traces[[method,mode,policy].join('/')],baseline=traces['none/lighting/fixed60'];
+ const m=metrics(a),b=metrics(baseline);
+ cards('cards',['误关次数','有人误关 · 区秒','空区亮灯 · 区秒','入场未亮 · 区秒'].map((l,i)=>[l,m[i],'基线　'+fmt(b[i])]));
+ $('desc').textContent=D.cases[name];
+ end=a[a.length-1][1];
+ const lamp=s=>s[7][zone]||(s[4][2*zone]==='1'?'on':'off');
+ segments=[['实际占用',a,s=>s[2][zone]?'yes':'off'],['算法输入',a,s=>s[3][zone]?'yes':'off'],['基线灯态',baseline,lamp],['当前灯态',a,lamp]];
+ $('chart').innerHTML='<div class="axis"><span>时间 / 秒</span><div class="ticks">'+[0,.25,.5,.75,1].map(f=>'<span>'+fmt(f*end)+'</span>').join('')+'</div></div>'+
+ segments.map(([l,list,fn])=>'<div class="track"><span>'+l+'</span><div class="rail">'+list.map(s=>'<i style="width:'+(100*(s[1]-s[0])/end)+'%;background:'+colors[fn(s)]+'"></i>').join('')+'</div></div>').join('');
+ const slider=$('time');slider.max=end-.25;
+ if(focus){
+ const highlight=baseline.find(s=>s[7][zone]==='false')||a.find(s=>s[7][zone])||a.find(s=>s[2][zone])||a[0];
+ slider.value=(highlight[0]+highlight[1])/2
+ }
+ document.querySelectorAll('.rail').forEach(rail=>rail.onclick=e=>{
+ const box=rail.getBoundingClientRect();slider.value=(e.clientX-box.left)/box.width*end;point()
+ });
+ point();
+ const rows=D.joint.filter(r=>r.policy===policy&&r.mode===mode);
+ compareTable('same',rows,r=>names[r.method],names[method])
+}
+function point(){
+ const t=+val('time');$('instant').textContent=fmt(t)+' 秒';
+ $('chart').style.setProperty('--pos',100*t/end+'%');
+ $('detail').textContent=segments.map(([name,list,fn],i)=>{
+ const s=list.find(x=>x[0]<=t&&t<x[1]),status=fn(s);
+ return name+' · '+(status==='off'?(i<2?'无人':'熄灭'):words[status])
+ }).join('　/　')
+}
+function zones(index){
+ zone=index;buttons('zones',['前区','中区','后区'],index,k=>{zone=+k;render(true)});render(true)
+}
+function reset(){
+ $('case').value='低分静坐';$('method').value='bytetrack';$('mode').value='lighting';$('policy').value='fixed60';zones(0)
+}
+$('reset').onclick=reset;$('case').onchange=()=>zones(val('case')==='短时入场'?2:0);
+for(const k of ['method','mode','policy'])$(k).onchange=()=>render(false);
+$('time').oninput=point;
+function showDelay(){
+ const list=D.delay.filter(r=>r.group===val('set')&&r.hz===val('rate')),find=k=>list.find(r=>r.policy===k);
+ const v=find('v2-60'),a=find('legacy60'),f=find('fixed60');
+ cards('compare',[['V2 误关次数','false_off_events'],['V2 误关区秒','false_off_zone_s'],['V2 空亮区秒','empty_on_zone_s'],['V2 切换次数','lamp_switches']].map(([label,k])=>[label,v[k],'旧自适应　'+fmt(a[k])]));
+ compareTable('policies',list,r=>policies[r.policy],policies['v2-60']);
+ const delta=(n)=>n===0?'不变':(n>0?'增加 ':'减少 ')+fmt(Math.abs(n))+' 区秒';
+ $('trade').textContent='与固定 60 秒相比，V2 的误关时长'+delta(v.false_off_zone_s-f.false_off_zone_s)+'，空亮时长'+delta(v.empty_on_zone_s-f.empty_on_zone_s)+'。';
+}
+function weak(){
+ const rows=D.budget.filter(r=>r.policy==='v2-60');
+ table('weak',['低分上限','人在 · 误关次数','人在 · 误关区秒','离场 · 空亮区秒'],rows.filter(r=>r.truth==='present').map(r=>[
+  r.limit_s==='unlimited'?'不限时':r.limit_s+' 秒',fmt(r.false_off_events),fmt(r.false_off_zone_s),fmt(rows.find(x=>x.truth==='absent'&&x.limit_s===r.limit_s).empty_on_zone_s)
+ ]),'30 秒')
+}
+function mot(speed){
+ const rows=D.mot.filter(r=>r.sampling===speed),one=k=>rows.find(r=>r.method===k);
+ $('count').textContent='7 段训练序列，共 '+fmt(rows[0].frames)+' 个采样帧，'+fmt(rows[0].adjacent)+' 对连续行人标注。';
+ table('mot',['方法','框召回率','同号覆盖率','换号率','误跨区率','P95 / ms'],rows.map(r=>[names[r.method],pct(r.recall_pct),pct(r.id_coverage_pct),pct(r.switch_pct),pct(r.spurious_zone_jump_pct),fmt(r.p95_ms)]),'ByteTrack');
+ $('association').textContent='ByteTrack 加入低分关联后，同号覆盖率由 '+pct(one('byte-high').id_coverage_pct)+' 变为 '+pct(one('bytetrack').id_coverage_pct)+'。换号率由 '+pct(one('byte-high').switch_pct)+' 变为 '+pct(one('bytetrack').switch_pct)+'。'
+}
+function clip(hz){
+ const rows=D.clip.filter(r=>r.hz===+hz&&r.mode==='lighting');
+ table('clip',['方法','采样帧','报有人帧','低分补入','开关次数','累计灯秒'],rows.map(r=>[names[r.method],r.frames,r.occupied_frames,r.low_added,r.fixed60_switches,r.fixed60_lamp_s]),'ByteTrack')
+}
+$('set').onchange=$('rate').onchange=showDelay;
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(x=>{x.classList.toggle('active',x===b);$(x.dataset.tab).hidden=x!==b})
+});
+buttons('speeds',{native:'原帧率','4Hz':'4 Hz'},'native',mot);buttons('cliprate',{2:'2 Hz',4:'4 Hz',8:'8 Hz'},4,clip);
+reset();showDelay();weak();mot('native');clip(4)
+</script></body></html>

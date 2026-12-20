@@ -18,18 +18,26 @@ from control import Settings
 from experiment import Journal, clock
 from video_source import Capture, ROOT, make_demo, draw
 from vision import Detector, MODEL_PATH
+from tracking import TrackedDetector, Tracker
 
 
 def process(frame, detector, controller, error=None, *, at=None):
     start = time.perf_counter()
     row = {"timestamp": clock(), "detection_valid": 0}
+    tracked = isinstance(detector, TrackedDetector)
     if error or frame is None:
+        if tracked:
+            detector.reset()
         if isinstance(controller, TemporalController):
             controller.invalidate()
         row.update(error_type="capture", error_detail=error or "没有画面")
         return row, None
     try:
-        result = detector.predict(frame)
+        result = (
+            detector.predict_at(frame, at if at is not None else start)
+            if tracked
+            else detector.predict(frame)
+        )
         counts = result.counts
         if (
             len(counts) != 3
@@ -53,7 +61,12 @@ def process(frame, detector, controller, error=None, *, at=None):
             boxes=json.dumps(boxes, separators=(",", ":"), allow_nan=False),
             detection_valid=1,
         )
+        if tracked:
+            row["tracking"] = json.dumps(detector.record, separators=(",", ":"), allow_nan=False)
     except Exception as exc:
+        if tracked:
+            detector.reset()
+        row = {"timestamp": row["timestamp"], "detection_valid": 0}
         if isinstance(controller, TemporalController):
             controller.invalidate()
         row.update(error_type="inference", error_detail=f"{type(exc).__name__}: {exc}")
@@ -64,6 +77,8 @@ def process(frame, detector, controller, error=None, *, at=None):
         row.update(controller.apply(counts))
     else:
         row["control_mode"] = "offline"
+    if tracked and row.get("error_type"):
+        detector.reset()
     row["response_ms"] = round(1000 * (time.perf_counter() - start), 3)
     return row, result
 
@@ -73,18 +88,22 @@ def run(args, directory):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
     demo = args.source in ("demo", "lesson") and args.camera is None
+    tail = 78 if settings.policy == "adaptive-v2" else 64
     source = (
         args.camera
         if args.camera is not None
         else (
-            make_demo(directory / "samples.avi", tail_seconds=64 if args.source == "lesson" else 0)
+            make_demo(
+                directory / "samples.avi", tail_seconds=tail if args.source == "lesson" else 0
+            )
             if demo
             else Path(args.source).resolve()
         )
     )
     if isinstance(source, Path) and not source.is_file():
         raise FileNotFoundError(source)
-    detector = Detector(device=args.device, conf=args.conf, iou=args.iou, imgsz=args.imgsz)
+    candidate_conf = args.conf if args.tracker == "none" else args.track_low
+    detector = Detector(device=args.device, conf=candidate_conf, iou=args.iou, imgsz=args.imgsz)
     ready = detector.predict(np.zeros((args.imgsz, args.imgsz, 3), dtype=np.uint8))
     print(
         f"模型设备 {detector.device}，加载 {detector.load_ms:.0f} ms，预热 {ready.inference_ms:.0f} ms",
@@ -121,6 +140,24 @@ def run(args, directory):
             elif state.get("firmware") != "1.1" or args.policy != "immediate":
                 raise ValueError("当前设备不支持 V1.3 控制。旧版仅可显式使用 --policy immediate")
         cap = stack.enter_context(Capture(source, loop=args.loop, retries=args.camera_retries))
+        track_rate = min(args.rate, cap.fps / args.stride) if not cap.camera else args.rate
+        active = detector
+        if args.tracker != "none":
+            active = TrackedDetector(
+                detector,
+                Tracker(
+                    args.tracker,
+                    track_rate,
+                    args.conf,
+                    args.track_low,
+                    settings.max_gap,
+                    args.weak_limit,
+                ),
+            )
+            print(
+                f"跟踪 {args.tracker} · 候选阈值 {candidate_conf} · 直通阈值 {args.conf}",
+                flush=True,
+            )
         if isinstance(controller, TemporalController):
             controller.heartbeat()
             print(
@@ -138,7 +175,7 @@ def run(args, directory):
             from web import Dashboard
 
             label = (
-                ("延时关灯演示 · 76 秒" if args.source == "lesson" else "五图样例 · 12 秒")
+                (f"延时关灯演示 · {12+tail} 秒" if args.source == "lesson" else "五图样例 · 12 秒")
                 if demo
                 else f"摄像头 {source}" if cap.camera else source.name
             )
@@ -167,6 +204,8 @@ def run(args, directory):
             actual_device=detector.device,
             load_ms=round(detector.load_ms, 2),
             warmup_ms=round(ready.inference_ms, 2),
+            candidate_conf=candidate_conf,
+            tracker_rate=track_rate,
             source_frames=cap.length if not cap.camera else None,
             source_fps=cap.fps if not cap.camera else None,
             source_type="camera" if cap.camera else "sample_sequence" if demo else "video",
@@ -178,7 +217,7 @@ def run(args, directory):
         reason = "exception"
         start = time.monotonic()
         try:
-            reason = stream(args, cap, detector, controller, journal, dashboard, start)
+            reason = stream(args, cap, active, controller, journal, dashboard, start)
         except KeyboardInterrupt:
             reason = "interrupted"
         finally:
@@ -219,6 +258,8 @@ def stream(args, cap, detector, controller, journal, dashboard, start):
         if hold:
             if not pause_start:
                 pause_start = now
+                if isinstance(detector, TrackedDetector):
+                    detector.reset()
                 if isinstance(controller, TemporalController):
                     controller.invalidate()
             if cap.camera:
@@ -233,7 +274,10 @@ def stream(args, cap, detector, controller, journal, dashboard, start):
             if wait > 0:
                 time.sleep(min(wait, 0.05))
                 continue
+        previous_cycle = cap.cycle
         frame, error = cap.read()
+        if cap.cycle != previous_cycle and isinstance(detector, TrackedDetector):
+            detector.reset()
         if frame is None and not error:
             return "eof"
         sample_t = time.monotonic() - start if cap.camera else selected / cap.fps

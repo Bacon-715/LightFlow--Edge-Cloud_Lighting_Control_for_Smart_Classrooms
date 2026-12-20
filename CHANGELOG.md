@@ -1,5 +1,12 @@
 # 智光随行 · 版本更新记录
 
+## [V1.3.1 · 人员跟踪对照与自适应延时优化](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3.1)
+
+- 新增 SORT 本地实现，接入 Ultralytics ByteTrack 和 BoT-SORT。保留无跟踪、仅高分 ByteTrack 对照。实时控灯保留高分观察，弱检测只在相同轨迹和区域内限时续接。
+- 新增 `adaptive-v2`，按真实时间调整每区等待时长。原固定 60 秒和旧自适应策略保留。无须变更固件。
+- 增加 MOT17 公开检测框实验、项目视频的 2、4、8 Hz 复算、1,281 组延时实验、490 组联合对照与 180 组低分续接实验。新增[离线报告与复现说明](docs/TRACKING.md)。
+- 逐帧审计可重放跟踪关联和参与控灯的候选。监控页仅增加方法、轨迹数及耗时摘要。摄像头、实板和真实能耗仍待验证。
+
 ## [V1.3 · 分区延时、防误关与异常恢复](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3)
 
 - 前、中、后区独立记录占用状态、延时与原因。立即开灯，默认在连续有效无人 60 秒后关灯。支持统一延时、分区延时、投票和自适应对照。

@@ -64,7 +64,7 @@ small,.muted{color:var(--slate);font-size:13px}
 @media(max-width:610px){main{padding-top:14px}h1{font-size:22px}.title{align-items:start;flex-direction:column}.title p{max-width:90vw}.actions{width:100%}.actions button{flex:1;font-size:14px}.logo small,.legend span{display:none}.head{padding:14px}.legend{gap:15px}.side{padding:15px}.metrics>div{padding:0 14px}.metrics strong{font-size:21px}.tag{font-size:12px}button{padding:8px 11px}.zone{padding:8px;gap:6px}.lamp{font-size:12px}.lamp svg{width:20px;height:20px}.lamp{padding:8px 2px}}
 </style></head>
 <body>
-<header><nav><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="#79e6c1" stroke-width="2.5" stroke-linecap="round"><path d="M6 22a12 12 0 0 1 24 0H6ZM10 27h16m-12 5h8M18 2v3M4 7l3 3m25-3-3 3"/></svg>智光随行 <small>LightFlow　/　V1.3</small></div><span class="tag" id="target">本机监控</span></nav></header>
+<header><nav><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="#79e6c1" stroke-width="2.5" stroke-linecap="round"><path d="M6 22a12 12 0 0 1 24 0H6ZM10 27h16m-12 5h8M18 2v3M4 7l3 3m25-3-3 3"/></svg>智光随行 <small>LightFlow　/　V1.3.1</small></div><span class="tag" id="target">本机监控</span></nav></header>
 <main>
 <div class="title"><div><h1>视觉检测与照明控制</h1><p id="source">正在等待读取第一帧</p></div>
 <div class="actions"><button id="play">暂停检测</button><button id="end">结束实验</button></div></div>
@@ -121,7 +121,8 @@ async function refresh(){
   el('play').textContent=paused?'继续检测':'暂停检测'
   el('state').textContent=r.error_type?'检测或通信异常':paused?'已暂停':'运行中'
   el('state').className='state'+(r.error_type||paused?' warn':'')
-  el('source').textContent=d.source+'　·　'+(r.device||'正在准备模型')+'　·　实验 '+d.name
+  const assoc=r.association
+  el('source').textContent=d.source+'　·　'+(r.device||'正在准备模型')+(assoc?'　·　'+({sort:'SORT',bytetrack:'ByteTrack',botsort:'BoT-SORT'}[assoc.method]||'')+' '+assoc.count+' 条轨迹　·　'+assoc.ms.toFixed(1)+' ms':'　·　实验 '+d.name)
   el('target').textContent=b?'本机模拟器':d.target==='offline'?'只检测':'ESP32-S3'
   el('ack').textContent=r.ack===1?'已收到回执':r.ack===0?'未确认':'未发送'
   el('badge').textContent='第 '+((r.cycle??0)+1)+' 轮　·　源帧 '+(r.source_frame??'—')
@@ -133,9 +134,9 @@ async function refresh(){
   const people=[r.front_count,r.middle_count,r.back_count]
   el('total').textContent=r.detection_valid?people.reduce((a,c)=>a+c,0):'—'
   const rec=r.decision?JSON.parse(r.decision):null
-  const label={immediate:'即时开关',delay:'固定延时',vote:'多数投票 + 延时',adaptive:'自适应延时'}[d.policy]
+  const label={immediate:'即时开关',delay:'固定延时',vote:'多数投票 + 延时',adaptive:'自适应延时','adaptive-v2':'自适应延时 V2'}[d.policy]
   const delay=d.delays?(new Set(d.delays).size===1?d.delays[0]:d.delays.join(' / ')):''
-  el('policy').textContent=d.target==='offline'?'离线检测':(label||'等待连接')+(d.policy==='immediate'?'':'　·　'+delay+' 秒')+(rec?'　·　'+rec.time.toFixed(1)+' s':'')
+  el('policy').textContent=d.target==='offline'?'离线检测':(label||'等待连接')+(d.policy==='immediate'?'':'　·　'+(d.policy==='adaptive-v2'?'至少 ':'')+delay+' 秒')+(rec?'　·　'+rec.time.toFixed(1)+' s':'')
   const lights=b?b.gpioLevels:r.lamp_states?.split('').map(Number),manual=b?b.manualMode:r.control_mode==='manual'
   el('lit').textContent=lights?lights.reduce((a,c)=>a+c,0)+' / 6':'—'
   for(let i=0;i<3;i++){

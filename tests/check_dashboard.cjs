@@ -9,10 +9,11 @@ const out = path.resolve(process.argv[3] || path.join(root,'runs','video'));
 const name = 'dashboard_'+Date.now();
 const dir = path.join(out,name);
 const checks = [];
+const tracked=process.argv.includes('--tracking');
 const pass = msg=>{ checks.push(msg);console.log('PASS',msg) };
 async function work(){
     const child = spawn(process.argv[2] || 'python',['-B','-u','run_video.py','--loop','--duration','60',
-        '--device','cpu','--delay','2','--dashboard','--out',out,'--name',name],{cwd:root,windowsHide:true,
+        '--device','cpu','--delay','2',...(tracked?['--tracker','bytetrack','--policy','adaptive-v2']:[]),'--dashboard','--out',out,'--name',name],{cwd:root,windowsHide:true,
         env:{...process.env,PYTHONUTF8:'1',YOLO_OFFLINE:'true'}});
     const ended = new Promise((resolve,reject)=>{child.on('exit',resolve);child.on('error',reject)});
     child.stderr.pipe(process.stderr);
@@ -38,6 +39,14 @@ async function work(){
              document.querySelector('#total').textContent==='10' && document.querySelectorAll('.lamp.on').length===4,
              null,{timeout:17000});
         pass('样图回放与模拟灯态同步');
+        if(tracked){
+            assert.match(await p.locator('#source').innerText(),/ByteTrack/);
+            assert.match(await p.locator('#policy').innerText(),/自适应延时 V2/);
+            const row=(await p.evaluate(async()=>await(await fetch('/live')).json())).row;
+            assert.ok(row.association);
+            assert(!('tracking' in row) && !('boxes' in row) && !('candidates' in row.association));
+            pass('跟踪摘要与自适应策略显示，原始候选框未返回前端');
+        }
         await p.screenshot({path:path.join(dir,'dashboard.png'),fullPage:true});
         await p.click('#play');
         await p.waitForFunction(()=>document.querySelector('#state').textContent==='已暂停');
@@ -79,7 +88,7 @@ async function work(){
         await p.screenshot({path:path.join(dir,'hold.png'),fullPage:true});
         await p.waitForFunction(()=>document.querySelectorAll('.lamp.on').length===0 &&
            document.querySelector('#decision0').textContent==='已关灯');
-        pass('连续报零先保留六灯，等待满 2 秒后关灯');
+        pass('连续报零先保留六灯，等待确认后关灯');
         assert.deepEqual(errors,[]);
         await p.click('#end');
         assert.equal(await ended,0);

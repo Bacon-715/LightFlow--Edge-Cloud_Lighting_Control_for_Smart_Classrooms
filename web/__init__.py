@@ -53,7 +53,14 @@ class Dashboard:
             if ok:
                 data = buf.tobytes()
         with self._lock:
-            self._row = {k: v for k, v in row.items() if k != "boxes"}
+            self._row = {k: v for k, v in row.items() if k not in ("boxes", "tracking")}
+            if row.get("tracking"):
+                record = json.loads(row["tracking"])
+                self._row["association"] = {
+                    "method": record["method"],
+                    "count": len(record["tracks"]),
+                    "ms": record["ms"],
+                }
             self._row["hz"] = round(hz, 2)
             self._frame = data
             self._history.append(

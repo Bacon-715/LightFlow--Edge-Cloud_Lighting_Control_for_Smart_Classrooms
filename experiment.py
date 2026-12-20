@@ -31,6 +31,7 @@ COLUMNS = {
     "device": "TEXT",
     "boxes": "TEXT",
     "decision": "TEXT",
+    "tracking": "TEXT",
 }
 
 
