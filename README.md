@@ -1,20 +1,35 @@
 # 智光随行 · LightFlow
 
-**面向智慧教室的分区照明控制系统 · V1.2**
+**面向智慧教室的分区照明控制系统 · V1.3**
 
-LightFlow 在电脑上用 YOLOv8n 检测人员，统计教室前、中、后三区人数。每区联动两路灯具输出，控制端可以是本机模拟器，也可以是运行 V1.1 固件的 ESP32-S3。
+LightFlow 在电脑上用 YOLOv8n 检测人员，统计教室前、中、后三区人数。每区联动两路灯具输出，电脑按区独立决定何时关灯，通过本机模拟器或配套的 ESP32-S3 固件执行。默认有人即开，持续有效报零满 60 秒才关灯。采集失败、推理失败与通信中断不会被当成无人。
 
-[版本更新](CHANGELOG.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
+[版本更新](CHANGELOG.md) · [防误关策略与实验](docs/CONTROL.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
 
 ## 版本导航
 
 | 版本 | 主要更新 | 验证范围 |
 | --- | --- | --- |
+| [V1.3](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3) | 三区延时、防误关、通信保护、离线对照与逐帧复算 | 电脑端和模拟器验证，固件已编译，实板待测 |
 | [V1.2](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.2) | 连续视频、摄像头接口、软件模拟器、实时监控和实验审计 | 电脑端与本机模拟器连续运行两小时 |
 | [V1.1](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.1) | 固件自检、六路电平回读、通信回执与手动接管 | ESP32-S3 裸板，未接外置灯具 |
 | [V1.0](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.0) | 静态图片检测、三区六灯联动与控制面板 | 竞赛原型整理版 |
 
-## 先体验模拟控灯
+## 先比较 16 种关灯策略
+
+用 Python 3.11 在仓库根目录运行，无需模型、视频、开发板或第三方库。
+
+```bash
+python -m experiments.compare
+```
+
+打开 `runs/comparison/策略对照.html`。可以切换场景并拖动时间轴，逐区查看人员占用、检测、立即关灯和当前策略。对照脚本同时导出 CSV 和 JSON。按版本整理的工作区将结果写到 `V1.3/Results/`。
+
+在 4 Hz 的 8 个模拟选参场景中，立即关灯造成 12 次误关，共 174 区秒。固定延时 60 秒消除了这组误关，同时产生 1,226 区秒的空区亮灯。独立压力组还有 2 次误关，共 90 区秒。60 秒是演示设置，真实教室需要单独标注与验证。详见[指标定义和失败案例](docs/CONTROL.md)。
+
+## 单独调试模拟器
+
+以下示例使用旧版单次人数消息，接到零人立即关灯。体验新版延时请使用上面的对照页或下方的视频程序。
 
 在仓库根目录打开终端。Python 3.11 可直接运行模拟器，无需下载权重、安装视觉依赖或连接设备。
 
@@ -38,13 +53,17 @@ python -c "from pc.send_detect import send_counts; send_counts((2, 0, 1), '127.0
 
 ```bash
 python -m pip install -r pc/requirements.txt
-python run_video.py --source classroom.mp4 --rate 4 --loop --duration 60 --open
+python run_video.py --source classroom.mp4 --rate 4 --loop --duration 180 --open
 ```
 
-页面提供检测框、分区人数、六路灯态和处理耗时。点击“结束实验”保存结果并停止程序。关闭标签页会让检测进程继续运行至预设时长。
+页面提供检测框、分区人数、关灯倒计时、六路灯态和处理耗时。点击“结束实验”保存结果并停止程序。关闭标签页会让检测进程继续运行至预设时长。
 
 | 选项 | 作用 |
 | --- | --- |
+| `--policy` | 可选 `immediate`、`delay`（默认）、`vote` 或 `adaptive` |
+| `--delay 60`、`--zone-delays 30 60 120` | 统一延时或分别指定前、中、后区的延时，单位为秒 |
+| `--vote-window 5`、`--max-gap 1.5` | 投票窗口帧数和连续观测允许的最大间隔秒数 |
+| `--source lesson` | 项目样图演示，10 秒后为空教室，默认在约第 70 秒关灯 |
 | `--target simulator` | 默认使用本机模拟器与动态端口 |
 | `--target offline` | 只检测，不发送控制指令 |
 | `--target board` | 连接真实设备，默认使用 `192.168.4.1`。操作前请核对硬件、负载及隔离环境 |
@@ -72,7 +91,11 @@ python tests/audit_run.py runs/video/trial01 --soak
 python tests/build_review.py
 ```
 
-`runs/video/trial01/` 包含逐帧 CSV、SQLite 数据库、配置与摘要。审计后打开 `runs/实验总览.html` 查看曲线。短时实验省略 `--soak` 即可。原型测试使用五图循环序列，时间数据如下。
+`runs/video/trial01/` 包含逐帧 CSV、SQLite 数据库、配置与摘要。审计后打开 `runs/实验总览.html` 查看曲线。短时实验省略 `--soak` 即可。单轮文件输入可另用 `python -m experiments.replay runs/video/sample` 重放同一份人数记录，导出 16 种策略的切换次数、累计灯秒和空白标注模板。须将 `sample` 换成实际实验名。
+
+### V1.2 历史长测
+
+以下数据为 V1.2 的实际两小时测试，V1.3 单列了[控制加速测试和复现方法](docs/CONTROL.md)。
 
 | 指标 | 本机结果 |
 | --- | ---: |
@@ -87,6 +110,6 @@ python tests/build_review.py
 
 ## 使用范围
 
-实板继续使用 [V1.1 固件](firmware)。设备的开放热点仅供隔离测试。V1.2 已区分采集失败、推理异常和有效零人结果。一次有效的零人检测仍会触发对应区域关灯，短时漏检的影响留待后续研究。
+LF3 协议要求配套的 [V1.3 固件](firmware)。使用 V1.1 固件时必须显式选择 `--policy immediate`。板端开放热点仅供隔离测试，单一发送端控制。V1.3 已做 ESP-IDF 编译和主机协议测试，尚未在板端完成新版实测。
 
 [后续路线](docs/ROADMAP.md) · [版本与协作](UPLOAD.md)

@@ -51,8 +51,8 @@ class Board:
 
     def status(self):
         data = self.get("/status")
-        require(data.get("firmware") == "1.1" and len(data.get("gpioLevels", [])) == 6,
-                "未检测到提供六路读回的 V1.1 固件")
+        require(data.get("firmware") in ("1.1","1.3") and len(data.get("gpioLevels", [])) == 6,
+                "未检测到提供六路读回的兼容固件")
         return data
 
     def mode(self, mode):

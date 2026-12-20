@@ -43,7 +43,8 @@ def run(results):
                 print("PASS", sample["id"], counts, flush=True)
             before = board.status()
             code, _ = post_image("bad input")
-            require(code == 400 and board.status() == before, "无效图片影响板端状态")
+            after = board.status()
+            require(code == 400 and all(after[k]==v for k,v in before.items() if k not in ("uptimeMs","link")), "无效图片影响板端状态")
             report.update(invalid_image_http=code, state_unchanged=True)
         finally:
             board.http.close()

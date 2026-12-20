@@ -3,8 +3,12 @@
   "conf": 0.2,
   "iou": 0.4,
   "imgsz": 640,
-  "rate": 4.0,
+  "rate": 4,
   "stride": 1,
   "camera_retries": 5,
-  "timeout": 2.0
+  "timeout": 2,
+  "policy": "delay",
+  "delay": 60,
+  "vote_window": 5,
+  "max_gap": 1.5
 }

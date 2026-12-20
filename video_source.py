@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parent
 STEPS = ("03", "02", "01", "04", "05", "03")
 
 
-def make_demo(dest):
-    """Twelve silent seconds of project stills, never used as labelled real video."""
+def make_demo(dest, tail_seconds=0):
+    """Silent project stills with an optional empty-room tail, never used as labelled real video."""
     with (ROOT / "tests/sample_labels.csv").open(encoding="utf-8-sig") as f:
         paths = {r["id"]: ROOT / "data" / r["path"] for r in csv.DictReader(f)}
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -27,6 +27,8 @@ def make_demo(dest):
             frame = cv2.resize(frame, (640, 640), interpolation=cv2.INTER_AREA)
             for _ in range(16):
                 out.write(frame)
+        for _ in range(8 * tail_seconds):
+            out.write(frame)
     finally:
         out.release()
     return dest

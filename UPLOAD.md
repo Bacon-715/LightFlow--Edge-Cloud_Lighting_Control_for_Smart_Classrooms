@@ -5,7 +5,7 @@
 复现某个版本前，先检查当前工作目录的修改并妥善保留。可在独立目录检出指定标签。
 
 ```bash
-git clone --branch v1.2 --single-branch https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms.git LightFlow-v1.2
+git clone --branch v1.3 --single-branch https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms.git LightFlow-v1.3
 ```
 
 提交变更前请复查 `git diff --cached`。模型、私人图像、视频、设备 Flash 备份、实验日志、密钥和本机 IDE 配置均留在本地。发布测试结论时请明确输入来源、版本、指标和硬件范围。

@@ -30,6 +30,7 @@ COLUMNS = {
     "error_detail": "TEXT",
     "device": "TEXT",
     "boxes": "TEXT",
+    "decision": "TEXT",
 }
 
 

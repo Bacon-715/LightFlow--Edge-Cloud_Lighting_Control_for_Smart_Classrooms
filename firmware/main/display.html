@@ -278,7 +278,7 @@
                 </div>
                 <div class="lamps-grid" id="lampsGrid"></div>
                 <div id="decisionMsg" style="margin-top: 16px; font-size:0.85rem; background:#00000030; padding:8px; border-radius:16px; text-align:center;">
-                    ⚙️ 决策逻辑：根据区域有人 → 对应灯亮；无人全灭。
+                    V1.3 可在无人确认期间保留灯态。手动模式优先。
                 </div>
             </div>
         </div>
@@ -418,7 +418,7 @@
             updateLampsUI();
             drawClassroom();
             updateSensorPanel();
-            document.getElementById('connLabel').textContent='ESP32 已连接';
+            document.getElementById('connLabel').textContent=data.link==='stale'?'控制数据超时，保留灯态':'ESP32 已连接';
         }catch(e){
             if(seq !== statusRequest)return;
             isManualMode = false;

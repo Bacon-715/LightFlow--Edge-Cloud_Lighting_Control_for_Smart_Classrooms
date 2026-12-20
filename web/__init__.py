@@ -12,8 +12,12 @@ import cv2
 
 
 class Dashboard:
-    def __init__(self, port, simulator=None, *, source="", name="", target="offline"):
+    def __init__(
+        self, port, simulator=None, *, source="", name="", target="offline", settings=None
+    ):
         self.info = {"source": source, "name": name, "target": target}
+        if settings:
+            self.info.update(policy=settings.policy, delays=settings.delays, window=settings.window)
         self._sim = simulator
         self._frame = b""
         self._lock = Lock()

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智光随行 · 关灯策略对照</title>
+<style>
+:root{--dark:#112f38;--gray:#536c77;--light:#dae5e7;--green:#087763;--miss:#bb4547;--idle:#b56800}
+*{box-sizing:border-box}
+body{margin:0;color:var(--dark);background:#f2f6f6;font:15px/1.65 "Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,.cover{max-width:1140px;width:93%;margin:auto}
+header{background:var(--dark);color:white;padding:24px 0 30px}
+.brand,.row,.controls,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.brand,.row{justify-content:space-between}
+.brand{color:#9edfd1;letter-spacing:.09em;font-size:13px;font-weight:bold}
+.brand em{font-style:normal;border:1px solid #42726f;border-radius:20px;padding:2px 11px;font-weight:400}
+h1,h2,p{margin:0}
+h1{text-wrap:balance;font-size:clamp(24px,3vw,34px);margin:.35em 0 .15em;letter-spacing:.03em}
+header p{color:#d5e6e9}
+h2{font-size:19px;letter-spacing:.025em}
+label,small,.muted,footer{color:var(--gray);font-size:13px}
+small{display:block}
+button,select{font:inherit;color:var(--dark);background:white;border:1px solid #c6d8db;border-radius:8px;padding:7px 11px;cursor:pointer}
+select{display:block;min-width:90px;font-size:15px;margin-top:3px}
+button:hover,select:hover,button.active{color:var(--green);border-color:var(--green);background:#edfbf7}
+:focus-visible{outline:3px solid #23ad91;outline-offset:2px}
+.controls{margin:18px 0;align-items:end}
+.controls>span{margin-left:auto}
+.controls>label,nav label{flex:0 1 auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+section,article{background:white;border-radius:15px;box-shadow:0 2px 5px #102a3a05;border:1px solid var(--light)}
+article{padding:15px 20px}
+article b{display:block;font-size:30px;line-height:1.5}
+article:nth-child(-n+2) b{color:var(--green)}
+article:nth-child(3) b{color:var(--idle)}
+section{padding:20px 24px;margin-top:18px}
+#desc{color:var(--gray);margin:6px 0 12px}
+#summary{margin:14px 0 2px;padding:10px 16px;border-left:3px solid var(--green);background:#e3f3ee}
+#needle{color:var(--green);font-weight:bold}
+.ruler,.track{display:grid;grid-template-columns:104px 1fr;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.rail{position:relative;height:22px;background:#e9eff1;display:flex;overflow:hidden;border-radius:4px}
+.rail i{display:block;flex-shrink:0}
+.rail:after{content:"";position:absolute;height:100%;top:0;left:var(--at);width:2px;background:#193750;box-shadow:0 0 0 1px white}
+.ticks{display:flex;justify-content:space-between;color:var(--gray);font-size:12px}
+input{accent-color:var(--green);width:100%;margin:0;cursor:pointer}
+#point{color:#234e57;background:#f3f7f7;border-radius:8px;padding:9px 12px;margin:12px 0}
+.key{display:flex;flex-wrap:wrap;gap:5px 18px;font-size:13px;color:var(--gray)}
+.key span:before{content:"";display:inline-block;margin-right:6px;border-radius:3px;width:11px;height:11px;background:var(--color)}
+.scroll{overflow:auto;margin:12px 0}
+table{border-collapse:separate;border-spacing:0;text-align:right;width:100%;white-space:nowrap;font-size:14px}
+td,th{padding:9px 12px;border-bottom:1px solid var(--light)}
+th{color:#536b74;background:#f3f7f7;font-size:13px}
+tr{background:white}
+td:first-child,th:first-child{position:sticky;left:0;background:inherit;text-align:left}
+thead tr{background:#f3f7f7}
+tr.selected{background:#e7f6f0}
+td button{border:0;background:none;padding:3px;color:var(--green);font-weight:600}
+.bar{background:linear-gradient(to left,var(--bar) var(--amt),transparent var(--amt));padding:3px 6px}
+footer{margin:20px 0 38px}
+@media(max-width:740px){
+ body{font-size:14px}
+ header{padding:17px 0 21px}
+ .brand{font-size:11px;gap:6px}
+ .stats{grid-template-columns:1fr 1fr;gap:8px}
+ .controls{gap:10px}
+ .controls>span{margin-left:0}
+ select{min-width:0;padding:6px;font-size:14px}
+ section,article{padding:13px}
+ article b{font-size:25px}
+ .ruler,.track{grid-template-columns:75px 1fr;font-size:12px;gap:5px}
+ .rail{height:18px}
+ .ticks{font-size:11px}
+ .key{gap:4px 10px}
+ nav{gap:8px}
+ td,th{padding:9px 6px}
+}
+</style>
+</head>
+<body>
+<header><div class="cover">
+<div class="brand"><span>LIGHTFLOW　/　智光随行　V1.3</span><em>脚本模拟 · 仅供选参</em></div>
+<h1>人还在，灯会提前熄灭吗？</h1>
+<p>把同一段人员活动交给不同策略，比较有人时的误关和离场后的额外亮灯时间。</p>
+</div></header>
+<main>
+<div class="controls">
+<label>场景组<select id="group"><option value="selection">选参场景 · 8 组</option><option value="stress">压力场景 · 4 组</option><option value="reference">参考算例 · 40 秒</option></select></label>
+<label>采样频率<select id="hz"><option>2 Hz</option><option selected>4 Hz</option><option>8 Hz</option></select></label>
+<label>关灯策略<select id="strategy"></select></label>
+<button id="baseline">立即关灯</button><button id="default">演示默认值</button>
+<span class="muted" id="size"></span>
+</div>
+<div class="stats" id="stats"></div>
+<p id="summary"></p>
+<section>
+<div class="row">
+<h2>单个场景回放</h2>
+<nav><label>场景<select id="scene"></select></label><label>区域<select id="zone"><option value="0">前区</option><option value="1">中区</option><option value="2">后区</option></select></label></nav>
+</div>
+<p id="desc"></p>
+<div id="chart"></div>
+<label class="ruler"><span id="needle"></span><input id="time" type="range" aria-label="查看指定时刻" min="0" value="0"></label>
+<div id="point" aria-live="polite"></div>
+<div class="key" id="key"></div>
+</section>
+<section>
+<div class="row"><h2>同组策略对照</h2><small>点击策略名切换回放。各行使用相同的输入序列。</small></div>
+<div class="scroll"><table><thead><tr><th>策略</th><th>误关次数</th><th>误关区秒</th><th>空亮区秒</th><th>入场未亮区秒</th><th>六灯切换总次数</th></tr></thead><tbody id="rows"></tbody></table></div>
+<small>一个区域持续一秒计为 1 区秒。两区同时误关 5 秒计为 10 区秒。空亮统计所有无人但灯亮的时间，包含误报和离场等待。</small>
+</section>
+<footer>演示默认值按 4 Hz 选参组确定，优先减少误关时长和次数，再比较入场等待、空亮与开关次数。压力组和参考算例单独报告。参考算例在 40 秒截断，无法观察完整长延时。<br>本页全部数据来自模拟时钟和预设真值，不代表教室实测、能耗或节能率。数据可由同目录的 per-scene.csv 与 comparison.csv 复核。</footer>
+</main>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>
+const data=JSON.parse(document.getElementById('data').textContent);
+const $=id=>document.getElementById(id), value=id=>$(id).value, hz=()=>parseInt(value('hz'));
+const names={immediate:'立即关灯',delay:'固定延时',vote:'投票延时',adaptive:'自适应延时'};
+function title(id){let [key,n]=id.split('-');return names[key]+(n?' '+n+' 秒':'')}
+function options(id,items){$(id).replaceChildren(...items.map(([k,v])=>new Option(v,k)))}
+const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:3});
+const colors={yes:'#168778',off:'#e4ecee',normal:'#3e7ea7',extra:'#f0b748',false:'#d44d51',entry:'#9f78b7',loss:'#788b90'};
+const meanings={yes:'有人',off:'无人或灯灭',normal:'有人且亮灯',extra:'空区亮灯',false:'有人误关',entry:'入场未亮',loss:'断流'};
+$('key').innerHTML=Object.keys(colors).map(k=>'<span style="--color:'+colors[k]+'">'+meanings[k]+'</span>').join('');
+options('strategy',Object.keys(data.policies).map(i=>[i,title(i)]));
+$('strategy').value=data.selected;
+function group(){
+ const subset=data.scenes.filter(s=>s.group===value('group'));
+ options('scene',subset.map(s=>[s.name,s.name]));
+ $('scene').value=({selection:'独立长遮挡',stress:'超长遮挡',reference:'参考算例'})[value('group')];
+ update(true)
+}
+function choose(name){$('strategy').value=name;update(false)}
+function update(rewind){
+ const id=value('strategy'),key=value('group');
+ const rows=data.summary.filter(s=>s.hz===hz()&&s.group===key);
+ const current=rows.find(s=>s.strategy===id),base=rows.find(s=>s.strategy==='immediate');
+ $('size').textContent=fmt(current.duration_s)+' 秒场景 · 三区合计';
+ $('default').classList.toggle('active',id===data.selected);$('baseline').classList.toggle('active',id==='immediate');
+ const fields=[['false_off_events','误关次数'],['false_off_zone_s','有人误关 · 区秒'],['empty_on_zone_s','空区亮灯 · 区秒'],['entry_dark_zone_s','入场未亮 · 区秒']];
+ $('stats').innerHTML=fields.map(([k,l])=>'<article><small>'+l+'</small><b>'+fmt(current[k])+'</b><small>立即关灯　'+fmt(base[k])+'</small></article>').join('');
+ const saved=base.false_off_zone_s-current.false_off_zone_s,extra=current.empty_on_zone_s-base.empty_on_zone_s;
+ $('summary').textContent=(id==='immediate'?'立即关灯作为基准。':title(id)+'与立即关灯相比，误关减少 '+fmt(saved)+' 区秒，空亮增加 '+fmt(extra)+' 区秒。')+
+  ({selection:'选参组最长连续漏检 45 秒。',stress:'本组包括 75 秒和 135 秒的连续漏检。',reference:'第 10 秒开始漏检，第 13 秒断流，第 25 秒离场。'})[key];
+ const bar=(r,k,color)=>'<td><div class="bar" style="--bar:'+color+';--amt:'+(100*r[k]/Math.max(1,...rows.map(x=>x[k])))+'%">'+fmt(r[k])+'</div></td>';
+ $('rows').innerHTML=rows.map(r=>'<tr class="'+(r===current?'selected':'')+'"><td><button data-id="'+r.strategy+'">'+title(r.strategy)+'</button></td><td>'+r.false_off_events+'</td>'+bar(r,'false_off_zone_s','#f8d7d6')+bar(r,'empty_on_zone_s','#fbe7be')+'<td>'+fmt(r.entry_dark_zone_s)+'</td><td>'+fmt(r.lamp_switches)+'</td></tr>').join('');
+ render(rewind);
+}
+let tracks=[],end=0;
+function render(rewind){
+ const name=value('scene'),zone=+value('zone'),scene=data.scenes.find(s=>s.name===name);
+ const src=data.timelines[hz()+'-'+name],a=src[value('strategy')],b=src.immediate;
+ const last=a[a.length-1];end=last[1];
+ $('desc').textContent=scene.description;
+ const light=s=>s[7][zone]||(s[4][zone*2]==='1'?'normal':'off');
+ tracks=[['实际占用',a,s=>s[2][zone]?'yes':'off'],['检测结果',a,s=>!s[3]?'loss':s[3][zone]?'yes':'off'],['立即关灯',b,light],['当前策略',a,light]];
+ $('chart').innerHTML='<div class="ruler"><span>时间 / 秒</span><div class="ticks">'+[0,.25,.5,.75,1].map(f=>'<span>'+fmt(end*f)+'</span>').join('')+'</div></div>'+
+ tracks.map(([l,list,fn])=>'<div class="track"><span>'+l+'</span><div class="rail">'+list.map(s=>'<i style="width:'+(100*(s[1]-s[0])/end)+'%;background:'+colors[fn(s)]+'"></i>').join('')+'</div></div>').join('');
+ const slider=$('time');slider.max=end-1/hz();slider.step=1/hz();
+ if(rewind){
+   let focus=b.find(s=>s[7][zone]==='false')||a.find(s=>s[7][zone])||a.find(s=>s[2][zone])||a[0];
+   slider.value=(focus[0]+focus[1])/2;
+ }
+ document.querySelectorAll('.rail').forEach(r=>r.onclick=e=>{
+  const box=r.getBoundingClientRect();slider.value=end*(e.clientX-box.left)/box.width;point()
+ });
+ point()
+}
+function point(){
+ const t=+value('time');
+ $('needle').textContent=fmt(t)+' 秒';
+ $('chart').style.setProperty('--at',100*t/end+'%');
+ $('point').textContent=tracks.map(([l,list,fn],i)=>{
+  const s=list.find(x=>x[0]<=t&&t<x[1]),k=fn(s);
+  const word=k==='off'?(i<2?'无人':'灯灭'):meanings[k];
+  return l+' · '+word
+ }).join('　/　')
+}
+$('rows').onclick=e=>{if(e.target.dataset.id)choose(e.target.dataset.id)};
+$('default').onclick=()=>choose(data.selected);$('baseline').onclick=()=>choose('immediate');
+$('group').onchange=group;$('hz').onchange=()=>update(false);$('strategy').onchange=()=>update(false);
+$('scene').onchange=$('zone').onchange=()=>render(true);$('time').oninput=point;
+group()
+</script>
+</body>
+</html>

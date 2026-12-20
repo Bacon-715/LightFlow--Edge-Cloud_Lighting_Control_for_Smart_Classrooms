@@ -66,7 +66,10 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(self.get("/")[:2], (302, "/display.html"))
         self.assertIn("本地模拟", self.get("/display.html")[2].decode("utf-8"))
         self.assertEqual(self.get("/unknown")[0], 404)
-        self.assertEqual(json.loads(self.get("/status")[2]), self.sim.status())
+        response = json.loads(self.get("/status")[2])
+        current = self.sim.status()
+        self.assertLessEqual(response.pop("uptimeMs"), current.pop("uptimeMs"))
+        self.assertEqual(response, current)
         self.assertTrue(self.sim.status()["simulated"])
         self.assertIn("error", json.loads(self.get("/setAll?cmd=foo")[2]))
 

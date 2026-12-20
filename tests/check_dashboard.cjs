@@ -12,7 +12,7 @@ const checks = [];
 const pass = msg=>{ checks.push(msg);console.log('PASS',msg) };
 async function work(){
     const child = spawn(process.argv[2] || 'python',['-B','-u','run_video.py','--loop','--duration','60',
-        '--dashboard','--out',out,'--name',name],{cwd:root,windowsHide:true,
+        '--device','cpu','--delay','2','--dashboard','--out',out,'--name',name],{cwd:root,windowsHide:true,
         env:{...process.env,PYTHONUTF8:'1',YOLO_OFFLINE:'true'}});
     const ended = new Promise((resolve,reject)=>{child.on('exit',resolve);child.on('error',reject)});
     child.stderr.pipe(process.stderr);
@@ -67,10 +67,19 @@ async function work(){
         await p.click('#auto');
         await p.waitForFunction(()=>document.querySelector('#auto').classList.contains('active'));
         await p.waitForTimeout(600);
-        const board=(await state()).board;
-        assert.equal(board.manualMode,false);
-        assert.deepEqual(board.gpioLevels,board.peopleCount.flatMap(n=>n?[1,1]:[0,0]));
+        const sample=await state();
+        assert.equal(sample.board.manualMode,false);
+        assert.deepEqual(sample.board.gpioLevels,JSON.parse(sample.row.decision).mask.split('').map(Number));
         pass('继续与恢复自动控制');
+        await p.setViewportSize({width:1440,height:1030});
+        await p.waitForFunction(()=>document.querySelector('#total').textContent==='0' &&
+          document.querySelectorAll('.zone.pending').length===3 && document.querySelectorAll('.lamp.on').length===6,
+          null,{timeout:16000});
+        assert((await p.locator('#decision0').innerText()).includes('保留'));
+        await p.screenshot({path:path.join(dir,'hold.png'),fullPage:true});
+        await p.waitForFunction(()=>document.querySelectorAll('.lamp.on').length===0 &&
+           document.querySelector('#decision0').textContent==='已关灯');
+        pass('连续报零先保留六灯，等待满 2 秒后关灯');
         assert.deepEqual(errors,[]);
         await p.click('#end');
         assert.equal(await ended,0);

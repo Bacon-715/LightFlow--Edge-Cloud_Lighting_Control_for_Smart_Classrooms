@@ -1,4 +1,4 @@
-"""Audit a completed V1.2 video experiment from its CSV, SQLite and JSON records."""
+"""Audit a completed V1.2 or V1.3 experiment from its CSV, SQLite and JSON records."""
 
 import argparse
 import csv
@@ -11,6 +11,10 @@ from pathlib import Path
 import sqlite3
 from statistics import mean
 import sys
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from control import Lighting, Settings
 
 
 GAP_LIMIT = 2.0  # Project reference only. Four sample periods at 2 Hz.
@@ -81,19 +85,29 @@ def inspect(db, file, config, summary, report):
 
     reader = csv.reader(file, strict=True)
     records = db.execute("SELECT * FROM frames ORDER BY frame_id")
-    if tuple(next(reader, [])) != FIELDS or tuple(c[0] for c in records.description) != FIELDS:
-        raise ValueError("CSV 或 SQLite 的字段名称、数量或次序与 V1.2 不符")
+    fields_schema = tuple(next(reader, []))
+    if (
+        fields_schema not in (FIELDS, FIELDS + ("decision",))
+        or tuple(c[0] for c in records.description) != fields_schema
+    ):
+        raise ValueError("CSV 或 SQLite 的字段名称、数量或次序不符")
+    v3 = config.get("protocol") == 3
+    if v3:
+        logic = Lighting(Settings.from_args(SimpleNamespace(**config)))
+        last = None
+        report["held_zone_samples"] = 0
+        report["policy"] = config["policy"]
     times = {k: [] for k in TIMES}
     rows = valid = acks = errors = invalid_sent = auto = manual = 0
     previous = previous_clock = None
     max_gap = max_clock_gap = first = 0.0
     for i, (fields, record) in enumerate(zip_longest(reader, records), 1):
-        if fields is None or record is None or len(fields) != len(FIELDS):
+        if fields is None or record is None or len(fields) != len(fields_schema):
             raise ValueError(f"第 {i} 行缺失或字段数量不符")
-        for name, value, raw in zip(FIELDS, record, fields):
+        for name, value, raw in zip(fields_schema, record, fields):
             if ("" if value is None else str(value)) != raw:
                 raise ValueError(f"第 {i} 行 CSV 与数据库的 {name} 字段不一致")
-        row = dict(zip(FIELDS, record))
+        row = dict(zip(fields_schema, record))
         if row["frame_id"] != i:
             raise ValueError(f"第 {i} 行 frame_id 不连续")
         rows = i
@@ -112,8 +126,11 @@ def inspect(db, file, config, summary, report):
             raise ValueError(f"第 {i} 行有效标志异常")
         errors += int(bool(row["error_type"]))
         if not row["detection_valid"]:
-            if any(row[k] is not None for k in CONTROL):
+            if any(row[k] is not None for k in CONTROL) or row.get("decision") is not None:
                 invalid_sent += 1
+            if v3:
+                logic.reset()
+                last = None
             if any(row[k] is not None for k in COUNTS) or not row["error_type"]:
                 raise ValueError(f"第 {i} 行无效帧携带人数或未记录错误")
             continue
@@ -140,9 +157,65 @@ def inspect(db, file, config, summary, report):
             continue
         acks += int(row["ack"] == 1)
         lamps = row["lamp_states"]
+        if v3:
+            if not row.get("decision"):
+                raise ValueError(f"第 {i} 行缺少决策记录")
+            rec = json.loads(row["decision"])
+            if not isinstance(rec, dict) or any(
+                type(rec[k]) is not int or rec[k] < minimum
+                for k, minimum in (("epoch", 1), ("seq", 1), ("stamp", 0))
+            ):
+                raise ValueError(f"第 {i} 行会话、序号或时间戳格式不符")
+            if (
+                rec["epoch"] > 2147483647
+                or rec["seq"] > 2147483647
+                or type(rec["manual"]) is not bool
+            ):
+                raise ValueError(f"第 {i} 行会话、序号或手动模式异常")
+            if rec["manual"] != (row["control_mode"] == "manual") or not isinstance(
+                rec["reset"], bool
+            ):
+                raise ValueError(f"第 {i} 行模式不一致")
+            if not rec["reset"] and (
+                last is None
+                or last["epoch"] != rec["epoch"]
+                or last["seq"] + 1 != rec["seq"]
+                or last["mask"] != rec["before"]
+            ):
+                raise ValueError(f"第 {i} 行接续状态异常")
+            if (
+                last
+                and last["epoch"] == rec["epoch"]
+                and (last["seq"] >= rec["seq"] or last["stamp"] > rec["stamp"])
+            ):
+                raise ValueError(f"第 {i} 行序号或时间戳异常")
+            frames = config.get("source_frames") or 0
+            if (
+                config["control_clock"] == "source"
+                and (frames or row["cycle"] == 0)
+                and abs(
+                    rec["time"]
+                    - (row["cycle"] * frames + row["source_frame"] - 1) / config["source_fps"]
+                )
+                > 1e-5
+            ):
+                raise ValueError(f"第 {i} 行源时间不符")
+            replay = logic.step(
+                rec["time"], counts, actual=rec["before"], manual=rec["manual"], reset=rec["reset"]
+            )
+            if (
+                replay.mask != lamps
+                or rec["mask"] != lamps
+                or list(replay.states) != rec["states"]
+                or list(replay.remaining) != rec["remaining"]
+                or list(replay.reason) != rec["reason"]
+            ):
+                raise ValueError(f"第 {i} 行策略复算的灯态、状态或计时不一致")
+            report["held_zone_samples"] += replay.states.count("pending")
+            last = rec
         if row["control_mode"] == "auto":
             auto += 1
-            if lamps != "".join("11" if count else "00" for count in counts):
+            if not v3 and lamps != "".join("11" if count else "00" for count in counts):
                 raise ValueError(f"第 {i} 行自动模式灯态与分区人数不一致")
         elif (
             row["control_mode"] == "manual"
@@ -239,6 +312,7 @@ def audit(directory, soak=False):
         ):
             inspect(db, file, config, summary, report)
     except (
+        AttributeError,
         OSError,
         sqlite3.Error,
         csv.Error,
@@ -255,7 +329,7 @@ def audit(directory, soak=False):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="离线审计已完成的 V1.2 实验，结果保存到该实验的 audit.json。"
+        description="离线审计已完成的 V1.2 / V1.3 实验，结果保存到该实验的 audit.json。"
     )
     parser.add_argument("directory", type=Path)
     parser.add_argument("--soak", action="store_true", help="应用两小时模拟器连续运行标准")

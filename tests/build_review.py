@@ -10,7 +10,11 @@ from statistics import mean
 from datetime import datetime
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT / "runs"
+DEFAULT = (
+    ROOT.parents[1] / "Results"
+    if ROOT.parent.name == "Code" and ROOT.parents[1].name == "V1.3"
+    else ROOT / "runs"
+)
 
 
 def load(path):
@@ -46,6 +50,11 @@ def build(results):
         item["series"] = rollup(rows)
         item["id"] = run.name
         item["label"] = {
+            "initial": "早期投票策略",
+            "lesson": "60 秒延时演示",
+            "mp4_default": "竞赛视频 · 2 Hz",
+            "mp4_4hz": "竞赛视频 · 4 Hz",
+            "mp4_8hz": "竞赛视频 · 8 Hz",
             "initial_smoke": "五图回放",
             "mp4_smoke": "竞赛 MP4",
             "cpu_local": "CPU 离线检测",
@@ -56,7 +65,7 @@ def build(results):
             photo = base64.b64encode((run / "dashboard.png").read_bytes()).decode("ascii")
     if not data:
         raise RuntimeError("请先运行 tests/audit_run.py 审计实验。")
-    data.sort(key=lambda x: (not x.get("soak"), x["id"]))
+    data.sort(key=lambda x: (x["id"] != "lesson", not x.get("soak"), x["id"]))
     fault = folder / "failure-check.json"
     errors = load(fault)["cases"] if fault.is_file() else []
     template = (ROOT / "web/review.html").read_text(encoding="utf-8")

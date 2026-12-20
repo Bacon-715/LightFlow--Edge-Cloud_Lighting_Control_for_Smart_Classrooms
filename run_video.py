@@ -1,4 +1,4 @@
-"""V1.2 video and camera entry point. Defaults to project stills and a loopback simulator."""
+"""V1.3 video and camera entry point. Defaults to project stills and a loopback simulator."""
 
 import argparse
 from datetime import datetime
@@ -7,16 +7,34 @@ import math
 from pathlib import Path
 import re
 import sys
+from control import MODES, Settings
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_RESULTS = ROOT / "runs" / "video"
+DEFAULT_RESULTS = (
+    ROOT.parents[1] / "Results"
+    if ROOT.parent.name == "Code" and ROOT.parents[1].name == "V1.3"
+    else ROOT / "runs"
+) / "video"
 
 
 def arguments(argv=None):
     defaults = json.loads((ROOT / "config/default.json").read_text(encoding="utf-8-sig"))
-    p = argparse.ArgumentParser(description="智光随行 V1.2 • 默认运行样图序列和本机模拟器。")
+    p = argparse.ArgumentParser(description="智光随行 V1.3 • 默认运行样图序列和本机模拟器。")
+    p.add_argument("--policy", choices=MODES, help="立即关灯、延时、投票加延时或自适应延时")
+    p.add_argument("--delay", type=float, help="基础关灯延时（秒）")
+    p.add_argument(
+        "--zone-delays",
+        type=float,
+        nargs=3,
+        metavar=("FRONT", "MIDDLE", "BACK"),
+        help="前中后各区延时，优先于统一延时",
+    )
+    p.add_argument("--vote-window", type=int, help="奇数投票窗口，单位为有效检测帧")
+    p.add_argument("--max-gap", type=float, help="连续样本最大允许间隔（秒）")
     src = p.add_mutually_exclusive_group()
-    src.add_argument("--source", default="demo", help="本地视频文件，默认 demo")
+    src.add_argument(
+        "--source", default="demo", help="本地视频文件、demo（12 秒）或 lesson（76 秒）"
+    )
     src.add_argument("--camera", type=int, help="明确指定摄像头编号，如 0")
     p.add_argument("--device", choices=["cpu", "auto", "0", "cuda:0"])
     p.add_argument("--conf", type=float)
@@ -33,7 +51,7 @@ def arguments(argv=None):
         "--target",
         choices=["simulator", "offline", "board"],
         default="simulator",
-        help="本机模拟器、只检测或显式连接 V1.1 设备",
+        help="本机模拟器、只检测或显式连接控制板",
     )
     p.add_argument("--host", default="192.168.4.1")
     p.add_argument("--tcp-port", type=int, default=8888)
@@ -49,6 +67,10 @@ def arguments(argv=None):
     )
     p.set_defaults(**defaults)
     a = p.parse_args(argv)
+    try:
+        Settings.from_args(a)
+    except ValueError as e:
+        p.error(str(e))
     if not re.fullmatch(r"[\w-]{1,80}", a.name):
         p.error("实验名请仅使用中英文、数字、下划线或连字符")
     if a.open:

@@ -16,6 +16,9 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_random.h"
+#include "protocol.hpp"
 #include "esp_app_desc.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -31,6 +34,8 @@ extern const uint8_t display_html_start[] asm("_binary_display_html_start");
 extern const uint8_t display_html_end[]   asm("_binary_display_html_end");
 
 static const char *TAG = "SmartLight";
+static lf3::Gate gate;
+static uint64_t uptime_ms() { return (uint64_t)esp_timer_get_time() / 1000; }
 
 // ===================== GPIO / LED State =====================
 
@@ -177,13 +182,15 @@ static esp_err_t h_display(httpd_req_t *req) {
 static esp_err_t h_status(httpd_req_t *req) {
     char json[512];
     xSemaphoreTake(g_mutex, portMAX_DELAY);
+    const uint64_t now = uptime_ms();
     int levels[6];
     for (int i = 0; i < 6; ++i) levels[i] = gpio_get_level((gpio_num_t)LED_GPIO_MAP[i]);
     snprintf(json, sizeof(json),
         "{\"1\":%s,\"2\":%s,\"3\":%s,\"4\":%s,\"5\":%s,\"6\":%s,"
         "\"occupiedArea\":%d,\"peopleCount\":[%d,%d,%d],"
         "\"lightLevel\":%d,\"manualMode\":%s,\"firmware\":\"%s\","
-        "\"gpioLevels\":[%d,%d,%d,%d,%d,%d]}",
+        "\"gpioLevels\":[%d,%d,%d,%d,%d,%d],"
+        "\"epoch\":%u,\"seq\":%u,\"uptimeMs\":%llu,\"link\":\"%s\"}",
         g_st.lampStates[0] ? "true" : "false",
         g_st.lampStates[1] ? "true" : "false",
         g_st.lampStates[2] ? "true" : "false",
@@ -194,7 +201,8 @@ static esp_err_t h_status(httpd_req_t *req) {
         g_st.areaPeople[1], g_st.areaPeople[2], g_st.areaPeople[3],
         g_st.lightLevel,
         g_st.manualMode ? "true" : "false", esp_app_get_description()->version,
-        levels[0], levels[1], levels[2], levels[3], levels[4], levels[5]);
+        levels[0], levels[1], levels[2], levels[3], levels[4], levels[5],
+        (unsigned)gate.epoch, (unsigned)gate.seq, (unsigned long long)now, gate.link(now));
     xSemaphoreGive(g_mutex);
     return send_json(req, json);
 }
@@ -233,6 +241,7 @@ static esp_err_t h_control(httpd_req_t *req) {
         return send_json(req, "{\"error\":\"switch to manual mode first\"}");
     }
     bool on = (strcmp(cmd, "on") == 0);
+    gate.rotate();
     set_led(lamp, on);
     xSemaphoreGive(g_mutex);
 
@@ -254,6 +263,7 @@ static esp_err_t h_setall(httpd_req_t *req) {
         return send_json(req, "{\"error\":\"switch to manual mode first\"}");
     }
     bool on = (strcmp(cmd, "on") == 0);
+    gate.rotate();
     for (int i = 1; i <= 6; i++) set_led(i, on);
     xSemaphoreGive(g_mutex);
     return send_json(req, "{\"success\":true}");
@@ -263,10 +273,12 @@ static esp_err_t h_mode(httpd_req_t *req) {
     const char *uri = req->uri;
     xSemaphoreTake(g_mutex, portMAX_DELAY);
     if (strstr(uri, "/manual")) {
+        if (!g_st.manualMode) gate.rotate();
         g_st.manualMode = true;
         xSemaphoreGive(g_mutex);
         return send_json(req, "{\"mode\":\"manual\"}");
     } else {
+        if (g_st.manualMode) gate.rotate();
         g_st.manualMode = false;
         xSemaphoreGive(g_mutex);
         return send_json(req, "{\"mode\":\"auto\"}");
@@ -302,17 +314,18 @@ void http_server_start() {
 
 // ===================== TCP Server (port 8888) =====================
 
-void handle_people_count(int front, int middle, int back) {
-    xSemaphoreTake(g_mutex, portMAX_DELAY);
-
+// Caller holds g_mutex for validation and execution together.
+static void handle_people_count(int front, int middle, int back, const bool *lamps) {
     g_st.areaPeople[1] = front;
     g_st.areaPeople[2] = middle;
     g_st.areaPeople[3] = back;
 
     // Keep occupancy visible when manual mode owns the lamp state.
     if (!g_st.manualMode) {
-        for (int a = 1; a <= 3; a++) {
-            set_area_leds(a, g_st.areaPeople[a] > 0);
+        if (lamps) {
+            for (int i=0; i<6; ++i) set_led(i+1, lamps[i]);
+        } else {
+            for (int a = 1; a <= 3; a++) set_area_leds(a, g_st.areaPeople[a] > 0);
         }
     }
 
@@ -325,14 +338,11 @@ void handle_people_count(int front, int middle, int back) {
         }
     }
     g_st.occupiedArea = maxArea;
-
-    xSemaphoreGive(g_mutex);
-    ESP_LOGI(TAG, "People: front=%d middle=%d back=%d occupiedArea=%d",
-             front, middle, back, maxArea);
 }
 
 // One ASCII record per connection. FIN terminates the record; a timeout never does.
-static bool receive_counts(int client, int counts[3]) {
+static bool receive_counts(int client, lf3::Frame &frame, bool &v3) {
+    int *counts=frame.people;
     struct timeval timeout = {1, 0};
     if (setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0)
         return false;
@@ -347,6 +357,8 @@ static bool receive_counts(int client, int counts[3]) {
     if (used == 0 || used == sizeof(msg) || memchr(msg, '\0', used)) return false;
     if (msg[used - 1] == '\n') msg[--used] = '\0';
     if (used && msg[used - 1] == '\r') msg[--used] = '\0';
+    v3 = !strncmp(msg, "V3 ", 3) || !strncmp(msg, "P3 ", 3);
+    if (v3) return lf3::parse(msg, frame);
     if (!strcmp(msg, "area 0") || !strcmp(msg, "area 0 count 0")) return true;
     if (strncmp(msg, "people ", 7)) return false;
     const char *p = msg + 7;
@@ -398,13 +410,25 @@ static void tcp_server_task(void *pv) {
         }
         last_accept_error = 0;
 
-        int counts[3] = {};
-        if (receive_counts(client, counts)) {
-            handle_people_count(counts[0], counts[1], counts[2]);
-            send(client, "OK\n", 3, 0);
-        } else {
-            send(client, "ERR\n", 4, 0);
+        lf3::Frame frame = {};
+        bool v3 = false;
+        char reply[40] = "ERR\n";
+        if (receive_counts(client, frame, v3)) {
+            xSemaphoreTake(g_mutex, portMAX_DELAY);
+            const uint64_t now = uptime_ms();
+            if (v3 && gate.accept(frame, now, g_st.manualMode, g_st.lampStates)) {
+                if (!frame.ping) handle_people_count(frame.people[0],frame.people[1],
+                                                      frame.people[2],frame.lamps);
+                snprintf(reply,sizeof(reply),"OK %u %u\n",(unsigned)frame.epoch,(unsigned)frame.seq);
+            } else if (!v3 && gate.seq == 0) {
+                // Once LF3 is active, a timeout alone must not enable legacy immediate-off.
+                gate.rotate();
+                handle_people_count(frame.people[0],frame.people[1],frame.people[2],nullptr);
+                strcpy(reply, "OK\n");
+            }
+            xSemaphoreGive(g_mutex);
         }
+        send(client, reply, strlen(reply), 0);
         close(client);
     }
 }
@@ -426,6 +450,7 @@ extern "C" void app_main() {
 
     // Start WiFi AP
     wifi_init_ap();
+    gate.epoch = esp_random() % lf3::max_seq + 1;
 
     // Start HTTP server
     http_server_start();

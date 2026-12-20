@@ -13,15 +13,19 @@ import numpy as np
 import cv2
 
 from communication import Controller
+from communication.temporal import TemporalController
+from control import Settings
 from experiment import Journal, clock
 from video_source import Capture, ROOT, make_demo, draw
 from vision import Detector, MODEL_PATH
 
 
-def process(frame, detector, controller, error=None):
+def process(frame, detector, controller, error=None, *, at=None):
     start = time.perf_counter()
     row = {"timestamp": clock(), "detection_valid": 0}
     if error or frame is None:
+        if isinstance(controller, TemporalController):
+            controller.invalidate()
         row.update(error_type="capture", error_detail=error or "没有画面")
         return row, None
     try:
@@ -50,9 +54,13 @@ def process(frame, detector, controller, error=None):
             detection_valid=1,
         )
     except Exception as exc:
+        if isinstance(controller, TemporalController):
+            controller.invalidate()
         row.update(error_type="inference", error_detail=f"{type(exc).__name__}: {exc}")
         return row, None
-    if controller:
+    if isinstance(controller, TemporalController):
+        row.update(controller.apply_at(counts, at if at is not None else start, start))
+    elif controller:
         row.update(controller.apply(counts))
     else:
         row["control_mode"] = "offline"
@@ -61,13 +69,18 @@ def process(frame, detector, controller, error=None):
 
 
 def run(args, directory):
+    settings = Settings.from_args(args)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
-    demo = args.source == "demo" and args.camera is None
+    demo = args.source in ("demo", "lesson") and args.camera is None
     source = (
         args.camera
         if args.camera is not None
-        else make_demo(directory / "samples.avi") if demo else Path(args.source).resolve()
+        else (
+            make_demo(directory / "samples.avi", tail_seconds=64 if args.source == "lesson" else 0)
+            if demo
+            else Path(args.source).resolve()
+        )
     )
     if isinstance(source, Path) and not source.is_file():
         raise FileNotFoundError(source)
@@ -83,22 +96,61 @@ def run(args, directory):
             from simulator import Simulator
 
             sim = stack.enter_context(Simulator(event_log=directory / "changes.jsonl"))
-            controller = Controller(
-                "127.0.0.1", sim.tcp_port, sim.http_port, timeout=args.timeout, simulator=sim
+            controller = TemporalController(
+                "127.0.0.1",
+                sim.tcp_port,
+                sim.http_port,
+                timeout=args.timeout,
+                simulator=sim,
+                settings=settings,
             )
             print(f"本机模拟器 http://127.0.0.1:{sim.http_port}/  TCP {sim.tcp_port}", flush=True)
         elif args.target == "board":
             controller = Controller(args.host, args.tcp_port, args.http_port, timeout=args.timeout)
             state = controller.status()
-            if state.get("firmware") != "1.1" or len(state.get("peopleCount", [])) != 3:
-                raise ValueError("未识别到与 V1.1 兼容的设备")
+            if args.fast and not state.get("simulated"):
+                raise ValueError("实物回放禁止加速，请取消 --fast 或选择模拟器")
+            if state.get("firmware") == "1.3":
+                controller = TemporalController(
+                    args.host,
+                    args.tcp_port,
+                    args.http_port,
+                    timeout=args.timeout,
+                    settings=settings,
+                )
+            elif state.get("firmware") != "1.1" or args.policy != "immediate":
+                raise ValueError("当前设备不支持 V1.3 控制。旧版仅可显式使用 --policy immediate")
         cap = stack.enter_context(Capture(source, loop=args.loop, retries=args.camera_retries))
+        if isinstance(controller, TemporalController):
+            controller.heartbeat()
+            print(
+                f"策略 {settings.policy}，三区延时 {settings.delays} 秒，投票窗口 {settings.window}",
+                flush=True,
+            )
+            if 1 / args.rate > settings.max_gap or (
+                not cap.camera and args.stride / cap.fps > settings.max_gap
+            ):
+                print(
+                    "采样间隔长于连续确认上限，延时策略可能持续保留灯态。请调整检测率或 --max-gap。",
+                    flush=True,
+                )
         if args.dashboard:
             from web import Dashboard
 
-            label = "五图循环样例" if demo else f"摄像头 {source}" if cap.camera else source.name
+            label = (
+                ("延时关灯演示 · 76 秒" if args.source == "lesson" else "五图样例 · 12 秒")
+                if demo
+                else f"摄像头 {source}" if cap.camera else source.name
+            )
             dashboard = stack.enter_context(
-                Dashboard(args.web_port, sim, source=label, name=args.name, target=args.target)
+                Dashboard(
+                    args.web_port,
+                    sim,
+                    source=label,
+                    name=args.name,
+                    target=args.target,
+                    settings=settings,
+                )
             )
             print("实时监控 " + dashboard.url, flush=True)
             if args.open:
@@ -109,15 +161,18 @@ def run(args, directory):
             stack.callback(cv2.destroyAllWindows)
         meta = dict(
             vars(args),
-            source="demo" if demo else str(source),
+            source=args.source if demo else str(source),
             started=clock(),
             weights_sha256=hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest(),
             actual_device=detector.device,
             load_ms=round(detector.load_ms, 2),
             warmup_ms=round(ready.inference_ms, 2),
+            source_frames=cap.length if not cap.camera else None,
             source_fps=cap.fps if not cap.camera else None,
             source_type="camera" if cap.camera else "sample_sequence" if demo else "video",
             simulator_http=sim.http_port if sim else None,
+            protocol=3 if isinstance(controller, TemporalController) else 1 if controller else 0,
+            control_clock="monotonic" if cap.camera or args.target == "board" else "source",
         )
         journal = Journal(directory, meta)
         reason = "exception"
@@ -134,6 +189,7 @@ def run(args, directory):
 
 
 def stream(args, cap, detector, controller, journal, dashboard, start):
+    start_perf = time.perf_counter()
     selected = 0
     next_infer = 0.0
     previous = deque(maxlen=30)
@@ -163,6 +219,8 @@ def stream(args, cap, detector, controller, journal, dashboard, start):
         if hold:
             if not pause_start:
                 pause_start = now
+                if isinstance(controller, TemporalController):
+                    controller.invalidate()
             if cap.camera:
                 cap.close()
             time.sleep(0.05)
@@ -188,7 +246,8 @@ def stream(args, cap, detector, controller, journal, dashboard, start):
                 next_infer = sample_t + 1 / args.rate
             else:
                 next_infer = (math.floor(sample_t * args.rate + 1.0e-6) + 1) / args.rate
-        row, result = process(frame, detector, controller, error)
+        at = time.perf_counter() - start_perf if cap.camera or args.target == "board" else sample_t
+        row, result = process(frame, detector, controller, error, at=at)
         now = time.monotonic()
         row.update(
             cycle=cap.cycle,

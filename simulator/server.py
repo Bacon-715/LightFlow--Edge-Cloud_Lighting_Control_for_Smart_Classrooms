@@ -11,6 +11,7 @@ import re
 import socket
 from socketserver import BaseRequestHandler, ThreadingTCPServer
 import threading
+from communication.protocol import Frame, Gate, parse, uptime_ms
 
 HOST = "127.0.0.1"
 FAULTS = ("drop_ack", "disconnect", "timeout")
@@ -31,6 +32,8 @@ def _receive(sock):
     if len(buf) == 64:
         return None
     record = bytes(buf).removesuffix(b"\n").removesuffix(b"\r")
+    if record.startswith((b"P3 ", b"V3 ")):
+        return parse(record)
     if record in (b"area 0", b"area 0 count 0"):
         return [0, 0, 0]
     fields = re.fullmatch(rb"people ([0-9]+) ([0-9]+) ([0-9]+)", record)
@@ -43,8 +46,8 @@ def _receive(sock):
 class _Counts(BaseRequestHandler):
     def handle(self):
         board = self.server.board
-        counts = _receive(self.request)
-        if counts is None:
+        packet = _receive(self.request)
+        if packet is None:
             self.request.sendall(b"ERR\n")
             return
         with board._lock:
@@ -52,13 +55,11 @@ class _Counts(BaseRequestHandler):
             if board._stopped.is_set() or kind == "disconnect":
                 return
             if kind != "timeout":
-                board._counts = counts
-                if not board._manual:
-                    board._set_lamps([n > 0 for n in counts for _ in range(2)], "tcp")
+                reply = board._accept(packet)
         if kind == "timeout":
             board._stopped.wait(delay)
         elif kind != "drop_ack":
-            self.request.sendall(b"OK\n")
+            self.request.sendall(reply)
 
 
 class _Web(BaseHTTPRequestHandler):
@@ -154,6 +155,7 @@ class Simulator:
         self._stopped = threading.Event()
         self._servers = []
         self._manual = False
+        self._gate = Gate()
         self._counts = [0, 0, 0]
         self._lamps = [False] * 6
         self._faults = deque()
@@ -206,16 +208,41 @@ class Simulator:
         with self._lock:
             self._faults.extend([(kind, delay)] * count)
 
+    def _accept(self, packet):
+        now = uptime_ms()
+        if isinstance(packet, Frame):
+            actual = "".join(str(int(lamp)) for lamp in self._lamps)
+            if not self._gate.accept(packet, now, self._manual, actual):
+                return b"ERR\n"
+            if packet.counts is not None:
+                self._counts = list(packet.counts)
+                if not self._manual:
+                    self._set_lamps([v == "1" for v in packet.mask], "v3")
+            return f"OK {packet.epoch} {packet.seq}\n".encode("ascii")
+        # A lost heartbeat must not give a legacy sender immediate-off control.
+        if self._gate.seq:
+            return b"ERR\n"
+        self._gate.rotate()
+        self._counts = packet
+        if not self._manual:
+            self._set_lamps([n > 0 for n in packet for _ in range(2)], "tcp")
+        return b"OK\n"
+
     def status(self):
         with self._lock:
             peak = max(self._counts)
+            now = uptime_ms()
             return {
                 **{str(i): on for i, on in enumerate(self._lamps, 1)},
                 "occupiedArea": self._counts.index(peak) + 1 if peak else 0,
                 "peopleCount": self._counts.copy(),
                 "manualMode": self._manual,
                 "lightLevel": 1,
-                "firmware": "1.1",
+                "firmware": "1.3",
+                "epoch": self._gate.epoch,
+                "seq": self._gate.seq,
+                "uptimeMs": now,
+                "link": self._gate.link(now),
                 "simulated": True,
                 "gpioLevels": [int(on) for on in self._lamps],
             }
@@ -250,7 +277,10 @@ class Simulator:
             if self._stopped.is_set():
                 return {"error": "simulator stopped"}
             if path.startswith("/mode/"):
-                self._manual = path == "/mode/manual"
+                manual = path == "/mode/manual"
+                if manual != self._manual:
+                    self._gate.rotate()
+                self._manual = manual
                 return {"mode": "manual" if self._manual else "auto"}
             params = {}
             if len(query) < 64:
@@ -271,5 +301,6 @@ class Simulator:
             lamps = self._lamps.copy() if single else [on] * 6
             if single:
                 lamps[int(params["lamp"]) - 1] = on
+            self._gate.rotate()
             self._set_lamps(lamps, path)
             return {"success": True}

@@ -1,4 +1,10 @@
-# V1.1 硬件与复测
+# V1.3 硬件与复测
+
+本版在 ESP-IDF 5.5.4 下编译，尚未烧录。下表为 V1.1 实板基线。新版的 `/status` 返回 `firmware="1.3"`，另有 `epoch`、`seq`、`uptimeMs` 和 `link`。PC 每个有效样本都核对回执与输出。详细规则见 [LF3 通信约定](CONTROL.md)。
+
+新版上板后，先在裸板上核对自检和手动接管。停止所有旧版人数发送程序，使用 `python run_video.py --source classroom.mp4 --target board --policy delay --delay 60`。准备有明确离场及长空段的素材，观察三区的输出、回读及断流保持。实板不使用加速回放。切回旧协议前先停掉新版发送端，再通过设备页面切换手动并恢复自动。板端自检会依次改变六路 GPIO 电平。
+
+## V1.1 基线与旧协议复测
 
 下表记录项目使用的测试板配置。复现前请核对自己的板型、Flash 容量、串口和灯板电路。
 
@@ -30,7 +36,7 @@ $lightPython = 'python'
 & $lightPython .\tests\evaluate_samples.py
 ```
 
-实板测试会真实切换输出。确认使用隔离的裸板或经过复核的低压演示台后，让电脑连接 SmartLight，打开 [设备状态](http://192.168.4.1/status)。检查 `firmware` 为 `1.1`，`gpioLevels` 有六个值。以下两个脚本可独立运行。
+实板测试会真实切换输出。确认使用隔离的裸板或经过复核的低压演示台后，让电脑连接 SmartLight，打开 [设备状态](http://192.168.4.1/status)。检查 `firmware` 为 `1.1` 或 `1.3`，`gpioLevels` 有六个值。以下两个脚本可独立运行。
 
 ```powershell
 & $lightPython .\tests\board_check.py --run

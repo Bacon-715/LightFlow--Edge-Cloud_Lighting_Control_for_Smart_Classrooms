@@ -46,7 +46,8 @@ small,.muted{color:var(--slate);font-size:13px}
 .modes .active{background:white;box-shadow:0 1px 4px #3452;color:var(--teal);font-weight:600}
 #rooms{display:grid;gap:10px;padding:13px 0 16px;flex:1}
 .zone{display:grid;grid-template-columns:1.3fr repeat(2,1fr);align-items:center;border:1px solid var(--line);padding:10px 14px;border-radius:12px;gap:10px}
-.zone b{display:block}.occupied{background:#f1fbf7;border-color:#bbdfd4}
+.zone b,.zone small{display:block}.zone small{line-height:1.55}.zone.pending{background:#fff9ea;border-color:#efd18a}.pending .decision{color:#915707;font-weight:600}
+#policy{color:var(--teal);font-size:13px;margin:12px 0 0;line-height:1.5}.occupied{background:#f1fbf7;border-color:#bbdfd4}
 .lamp{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;background:#f1f5f5;padding:8px 2px;color:#688183;font-size:13px;border:1px solid transparent}
 .lamp svg{width:24px;height:24px}.lamp.on{background:#ffefbc;color:#875409;border-color:#ffdb72}
 .side .tools button{flex:1;font-size:14px}
@@ -63,7 +64,7 @@ small,.muted{color:var(--slate);font-size:13px}
 @media(max-width:610px){main{padding-top:14px}h1{font-size:22px}.title{align-items:start;flex-direction:column}.title p{max-width:90vw}.actions{width:100%}.actions button{flex:1;font-size:14px}.logo small,.legend span{display:none}.head{padding:14px}.legend{gap:15px}.side{padding:15px}.metrics>div{padding:0 14px}.metrics strong{font-size:21px}.tag{font-size:12px}button{padding:8px 11px}.zone{padding:8px;gap:6px}.lamp{font-size:12px}.lamp svg{width:20px;height:20px}.lamp{padding:8px 2px}}
 </style></head>
 <body>
-<header><nav><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="#79e6c1" stroke-width="2.5" stroke-linecap="round"><path d="M6 22a12 12 0 0 1 24 0H6ZM10 27h16m-12 5h8M18 2v3M4 7l3 3m25-3-3 3"/></svg>智光随行 <small>LightFlow　/　V1.2</small></div><span class="tag" id="target">本机监控</span></nav></header>
+<header><nav><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="#79e6c1" stroke-width="2.5" stroke-linecap="round"><path d="M6 22a12 12 0 0 1 24 0H6ZM10 27h16m-12 5h8M18 2v3M4 7l3 3m25-3-3 3"/></svg>智光随行 <small>LightFlow　/　V1.3</small></div><span class="tag" id="target">本机监控</span></nav></header>
 <main>
 <div class="title"><div><h1>视觉检测与照明控制</h1><p id="source">正在等待读取第一帧</p></div>
 <div class="actions"><button id="play">暂停检测</button><button id="end">结束实验</button></div></div>
@@ -77,7 +78,7 @@ small,.muted{color:var(--slate);font-size:13px}
 <div class="head"><h2>三区照明</h2><small id="ack">等待读取状态</small></div>
 <div class="total"><div><small>画面人数</small><strong id="total">—</strong></div><div><small>开启灯数</small><strong id="lit">—</strong></div></div>
 <div class="modes"><button id="auto" data-command="mode/auto">自动控制</button><button id="manual" data-command="mode/manual">手动控制</button></div>
-<div id="rooms"></div>
+<p id="policy"></p><div id="rooms"></div>
 <div class="tools"><button id="allOn" data-command="setAll?cmd=on">全部开启</button><button id="allOff" data-command="setAll?cmd=off">全部关闭</button></div>
 <div id="hint"></div><small id="tip" aria-live="polite"></small>
 </section></div>
@@ -92,7 +93,7 @@ const el=id=>document.getElementById(id)
 const bulb='<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 19c0-3-4-4-4-9a8 8 0 0 1 16 0c0 5-4 6-4 9zM11 22h6m-5 3h4M14 19v-7m-3-2 3 2 3-2"/></svg>'
 for(let i=0;i<3;i++){
  const room=document.createElement('div');room.className='zone';room.id='zone'+i
- room.innerHTML='<div><b>'+['前区','中区','后区'][i]+'</b><small id="people'+i+'">—</small></div>'
+ room.innerHTML='<div><b>'+['前区','中区','后区'][i]+'</b><small id="people'+i+'">—</small><small class="decision" id="decision'+i+'"></small></div>'
  for(let j=1;j<=2;j++){
   const n=2*i+j,btn=document.createElement('button')
   btn.id='lamp'+n;btn.className='lamp';btn.innerHTML=bulb+'<span>灯 '+n+'</span>';btn.disabled=true
@@ -131,11 +132,21 @@ async function refresh(){
   }
   const people=[r.front_count,r.middle_count,r.back_count]
   el('total').textContent=r.detection_valid?people.reduce((a,c)=>a+c,0):'—'
+  const rec=r.decision?JSON.parse(r.decision):null
+  const label={immediate:'即时开关',delay:'固定延时',vote:'多数投票 + 延时',adaptive:'自适应延时'}[d.policy]
+  const delay=d.delays?(new Set(d.delays).size===1?d.delays[0]:d.delays.join(' / ')):''
+  el('policy').textContent=d.target==='offline'?'离线检测':(label||'等待连接')+(d.policy==='immediate'?'':'　·　'+delay+' 秒')+(rec?'　·　'+rec.time.toFixed(1)+' s':'')
   const lights=b?b.gpioLevels:r.lamp_states?.split('').map(Number),manual=b?b.manualMode:r.control_mode==='manual'
   el('lit').textContent=lights?lights.reduce((a,c)=>a+c,0)+' / 6':'—'
   for(let i=0;i<3;i++){
    el('people'+i).textContent=r.detection_valid?people[i]+' 人':'未知'
-   el('zone'+i).classList.toggle('occupied',people[i]>0)
+   const stale=b&&(b.epoch!==rec?.epoch||b.link==='stale')
+   const mode=manual?'manual':paused?'pause':r.error_type?'invalid':stale?'refresh':rec?.states[i]
+   const left=rec?.remaining[i]
+   el('decision'+i).textContent=mode==='pending'?(left==null?'投票确认中':'保留 '+Math.ceil(left)+' 秒'):
+     ({occupied:'有人亮灯',empty:'已关灯',invalid:'数据异常',manual:'手动接管',pause:'已暂停',refresh:'等待新帧'}[mode]||'')
+   el('zone'+i).classList.toggle('occupied',mode==='occupied')
+   el('zone'+i).classList.toggle('pending',mode==='pending')
   }
   for(let i=1;i<=6;i++){
     const btn=el('lamp'+i),on=!!lights?.[i-1];btn.classList.toggle('on',on)
@@ -146,7 +157,7 @@ async function refresh(){
   el('auto').classList.toggle('active',!manual&&!!lights)
   el('auto').disabled=el('manual').disabled=!b
   el('allOff').disabled=el('allOn').disabled=!b||!manual
-  el('hint').textContent=r.error_type?r.error_detail:b?(manual?'已手动接管。点击灯号控制单灯，人数仍持续更新。':'自动模式按区域联动两盏灯。切回自动后，下一次有效检测将更新灯态。'):d.target==='offline'?'本次只统计人数，未连接灯光控制器。':'此处显示设备回读。手动操作请使用设备面板。'
+  el('hint').textContent=r.error_type?r.error_detail:b?(manual?'已手动接管。点击灯号控制单灯，人数仍持续更新。':d.policy==='immediate'?'即时模式下，某区首次报零就会关灯。':'每区联动两盏灯。连续无人达到设定时长才关灯，暂停或断流后重新计时。'):d.target==='offline'?'本次只统计人数，未连接灯光控制器。':'此处显示设备回读。手动操作请使用设备面板。'
   el('hz').textContent=paused?'0.0':pretty(r.hz)
   el('infer').textContent=pretty(r.inference_ms);el('comm').textContent=pretty(r.communication_ms)
   el('response').textContent=pretty(r.response_ms)

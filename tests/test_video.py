@@ -1,6 +1,7 @@
-"""Local V1.2 integration tests. The camera is replaced with a deterministic frame supplier."""
+"""Local V1.3 integration tests. The camera is replaced with a deterministic frame supplier."""
 
 from contextlib import closing
+import csv
 from http.client import HTTPConnection
 import json
 from pathlib import Path
@@ -32,13 +33,13 @@ PRESENT = Detection((1, 0, 0), (Box((5.0, 60.0, 80.0, 115.0), 0.85, 0),), 12.5, 
 EMPTY = Detection((0, 0, 0), (), 15.0, "cpu")
 
 
-def synthetic_video(path):
+def synthetic_video(path, tail_seconds=0):
     """Keep the 8 fps, 96-frame schedule without requiring private classroom images."""
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 8, (120, 120))
     try:
         if not writer.isOpened():
             raise RuntimeError("MJPEG encoder unavailable")
-        for _ in range(96):
+        for _ in range(96 + 8 * tail_seconds):
             writer.write(FRAME)
     finally:
         writer.release()
@@ -96,7 +97,10 @@ class VideoTests(unittest.TestCase):
             self.assertEqual(row["detection_valid"], 0)
             self.assertNotIn("ack", row)
             self.assertNotIn("front_count", row)
-            self.assertEqual(self.sim.status(), before)
+            after = self.sim.status()
+            for k, v in before.items():
+                if k != "uptimeMs":
+                    self.assertEqual(after[k], v)
         self.detector.predict.side_effect = None
         self.detector.predict.return_value = EMPTY
         row, _ = pipeline.process(FRAME, self.detector, self.control)
@@ -167,6 +171,30 @@ class VideoTests(unittest.TestCase):
                 pipeline.run(args, self.path)
         send.assert_not_called()
         self.assertTrue(audit(self.path)["passed"])
+
+    def test_recompute_when_csv_and_database_have_same_incorrect_countdown(self):
+        args = arguments(["--fast", "--limit", "3"])
+        self.detector.predict.side_effect = [EMPTY, PRESENT, EMPTY, EMPTY]
+        with patch.object(pipeline, "Detector", return_value=self.detector):
+            pipeline.run(args, self.path)
+        self.assertTrue(audit(self.path)["passed"])
+        path = self.path / "frames.csv"
+        with path.open(encoding="utf-8-sig", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        decision = json.loads(rows[-1]["decision"])
+        self.assertEqual(decision["remaining"][0], 59.75)
+        decision["remaining"][0] = 0
+        rows[-1]["decision"] = json.dumps(decision)
+        with path.open("w", encoding="utf-8-sig", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        with closing(sqlite3.connect(self.path / "frames.sqlite3")) as db:
+            db.execute("UPDATE frames SET decision=? WHERE frame_id=3", (rows[-1]["decision"],))
+            db.commit()
+        report = audit(self.path)
+        self.assertFalse(report["passed"])
+        self.assertIn("策略复算", report["issues"][0])
 
     def test_explicit_external_controller(self):
         args = arguments(
