@@ -8,17 +8,17 @@ MODES = ("immediate", "delay", "vote", "adaptive", "adaptive-v2")
 DARK = "000000"
 
 
-def valid_counts(counts):
+def valid_counts(counts, zones=3):
     return (
         isinstance(counts, (tuple, list))
-        and len(counts) == 3
+        and len(counts) == zones
         and all(type(n) is int and n >= 0 for n in counts)
         and sum(counts) <= 100
     )
 
 
-def valid_mask(mask):
-    return isinstance(mask, str) and len(mask) == 6 and set(mask) <= set("01")
+def valid_mask(mask, channels=6):
+    return isinstance(mask, str) and len(mask) == channels and set(mask) <= set("01")
 
 
 @dataclass(frozen=True)
@@ -27,14 +27,17 @@ class Settings:
     delays: tuple = (60.0, 60.0, 60.0)
     window: int = 5
     max_gap: float = 1.5
+    zones: int = 3
 
     def __post_init__(self):
         if self.policy not in MODES:
             raise ValueError("未知控灯策略")
-        if len(self.delays) != 3 or not all(
+        if type(self.zones) is not int or not 1 <= self.zones <= 64:
+            raise ValueError("需要 1～64 个分区")
+        if len(self.delays) != self.zones or not all(
             type(v) in (int, float) and math.isfinite(v) and 0 < v <= 600 for v in self.delays
         ):
-            raise ValueError("三个关灯延时应大于 0，且不超过 600 秒")
+            raise ValueError("每区关灯延时应大于 0，且不超过 600 秒")
         if type(self.window) is not int or self.window % 2 != 1 or not 3 <= self.window <= 61:
             raise ValueError("投票窗口应为 3～61 之间的奇数")
         if not math.isfinite(self.max_gap) or self.max_gap <= 0:
@@ -77,25 +80,37 @@ class Decision:
 
 
 class Lighting:
-    """Three independent zones. A partial manual pair stays partial until a fresh decision."""
+    """One state machine per zone. Mapping lists one 1-based zone for every electrical circuit."""
 
-    def __init__(self, settings=Settings()):
+    def __init__(self, settings=Settings(), mapping=(1, 1, 2, 2, 3, 3)):
         self.settings = settings
-        self.mask = DARK
+        self.mapping = tuple(mapping)
+        if (
+            not 1 <= len(mapping) <= 64
+            or any(type(z) is not int for z in mapping)
+            or set(mapping) != set(range(1, settings.zones + 1))
+        ):
+            raise ValueError("每个分区至少需要一个独立回路")
+        self.outputs = tuple(
+            tuple(i for i, z in enumerate(mapping) if z == k) for k in range(1, settings.zones + 1)
+        )
+        self.mask = "0" * len(mapping)
         self.last = None
         self.reset()
 
     def reset(self):
         """Forget evidence. Preserve the last outputs while awaiting reliable observations."""
-        self.zones = [_Memory(deque(maxlen=self.settings.window)) for _ in range(3)]
+        self.zones = [
+            _Memory(deque(maxlen=self.settings.window)) for _ in range(self.settings.zones)
+        ]
 
     def step(self, at, counts, *, actual=None, manual=False, reset=False):
         if not math.isfinite(at) or at < 0 or (self.last is not None and at <= self.last):
             raise ValueError("采样时间必须非负且严格递增")
-        if actual is not None and not valid_mask(actual):
-            raise ValueError("灯态应为 6 位二进制字符串")
-        if counts is not None and not valid_counts(counts):
-            raise ValueError("需要三个非负整数，总人数不超过 100")
+        if actual is not None and not valid_mask(actual, len(self.mapping)):
+            raise ValueError("灯态位数与回路数不一致")
+        if counts is not None and not valid_counts(counts, self.settings.zones):
+            raise ValueError("每区需要一个非负整数，总人数不超过 100")
         if actual is not None and actual != self.mask:
             reset = True
             self.mask = actual
@@ -107,22 +122,23 @@ class Lighting:
             state = "manual" if manual else "invalid"
             return Decision(
                 self.mask,
-                (state,) * 3,
-                (None,) * 3,
-                ("override" if manual else "no_observation",) * 3,
+                (state,) * self.settings.zones,
+                (None,) * self.settings.zones,
+                ("override" if manual else "no_observation",) * self.settings.zones,
             )
-        pairs = []
+        outputs = list(self.mask)
         states = []
         waits = []
         reasons = []
         for i, n in enumerate(counts):
-            pair = self.mask[2 * i : 2 * i + 2]
+            pair = "".join(self.mask[j] for j in self.outputs[i])
             lamps, state, remaining, reason = self._zone(i, pair, n, at)
-            pairs.append(lamps)
+            for j, v in zip(self.outputs[i], lamps, strict=True):
+                outputs[j] = v
             states.append(state)
             waits.append(remaining)
             reasons.append(reason)
-        self.mask = "".join(pairs)
+        self.mask = "".join(outputs)
         return Decision(self.mask, tuple(states), tuple(waits), tuple(reasons))
 
     def _zone(self, i, pair, n, at):
@@ -131,19 +147,24 @@ class Lighting:
         z.votes.append(n > 0)
         if n > 0:
             if cfg.policy == "adaptive-v2":
-                if z.first_zero is not None and pair != "00":
+                if z.first_zero is not None and "1" in pair:
                     z.recovered_gap = at - z.first_zero
                     z.recovered_at = at
                     z.visible_since = at
                 elif z.visible_since is None:
                     z.visible_since = at
-            if z.first_zero is not None and at - z.first_zero <= cfg.delays[i] and pair != "00":
+            if z.first_zero is not None and at - z.first_zero <= cfg.delays[i] and "1" in pair:
                 z.risk_until = at + 30.0
             z.first_zero = z.since = None
-            return "11", "occupied", 0.0, "positive"
-        if pair == "00" or cfg.policy == "immediate":
+            return "1" * len(pair), "occupied", 0.0, "positive"
+        if "1" not in pair or cfg.policy == "immediate":
             z.since = z.first_zero = None
-            return "00", "empty", 0.0, "immediate" if cfg.policy == "immediate" else "already_off"
+            return (
+                "0" * len(pair),
+                "empty",
+                0.0,
+                "immediate" if cfg.policy == "immediate" else "already_off",
+            )
         if z.first_zero is None:
             z.first_zero = at
         if cfg.policy in ("vote", "adaptive") and z.votes.count(False) < cfg.window // 2 + 1:
@@ -166,4 +187,4 @@ class Lighting:
         z.since = z.first_zero = None
         z.visible_since = z.recovered_at = None
         z.recovered_gap = 0.0
-        return "00", "empty", 0.0, "confirmed"
+        return "0" * len(pair), "empty", 0.0, "confirmed"

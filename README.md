@@ -1,15 +1,30 @@
 # 智光随行 · LightFlow
 
-**面向智慧教室的分区照明控制系统 · V1.3.1**
+**面向智慧教室的分区照明控制系统 · V1.4**
 
-LightFlow 在电脑上用 YOLOv8n 检测人员，统计教室前、中、后三区人数。每区联动两路灯具输出，电脑按区独立决定何时关灯，通过本机模拟器或配套的 ESP32-S3 固件执行。默认有人即开，持续有效报零满 60 秒才关灯。采集失败、推理失败与通信中断不会被当成无人。
+LightFlow 用人员位置判断教室各区的占用情况，按区控制照明。默认示例宽 8 米、进深 9 米，6 排座位对应 2 列 × 3 行的 6 个独立区域。只有左前区有人时，右前灯可以保持关闭。每区独立计时，默认在连续有效观测无人满 60 秒后关灯。
 
-[版本更新](CHANGELOG.md) · [跟踪与延时实验](docs/TRACKING.md) · [防误关策略与实验](docs/CONTROL.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
+## 先试六区独立控制
+
+用 Python 3.11 在项目根目录执行以下命令。工作台仅连接本机模拟器，可以在没有模型、摄像头和开发板的电脑上运行。
+
+```bash
+python -S run_spatial.py --open
+```
+
+1. 点击俯视图的左前、右中和左后，查看 1、4、5 号回路独立开启。清空人员后点击“快进 60 秒”。
+2. 在“布局设置”更改尺寸、座位排数和灯具数量，或填入实测灯位与接线。生成方案并导出 JSON。算法根据给定参数推算分区，支持共用回路与非均匀布灯。
+3. 需要接入 YOLOv8n 和跟踪器时，按[相机标定与视频运行说明](docs/SPATIAL.md#视频与相机)配置。软件可模拟 1～64 路，当前 ESP32-S3 固件支持 6 路，已编译，实板待测。
+
+[下载独立 HTML 演示](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/download/v1.4/LightFlow-v1.4-zones.html)可直接回放 6 套示例的单点测试。编辑参数、多区域同时放人和延时测试使用上面的工作台。
+
+[分区算法、相机标定与验收](docs/SPATIAL.md) · [版本更新](CHANGELOG.md) · [跟踪与延时实验](docs/TRACKING.md) · [防误关策略与实验](docs/CONTROL.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
 
 ## 版本导航
 
 | 版本 | 主要更新 | 验证范围 |
 | --- | --- | --- |
+| [V1.4](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.4) | 六区独立控制、自动分区、四点标定、可变回路 | 64 种占用组合、随机布局、样图与视频回放、固件编译 |
 | [V1.3.1](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3.1) | SORT、ByteTrack、BoT-SORT 对照，低分续接和自适应延时 V2 | 公开行人序列、项目视频与合成场景，实地效果待验证 |
 | [V1.3](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3) | 三区延时、防误关、通信保护、离线对照与逐帧复算 | 电脑端和模拟器验证，固件已编译，实板待测 |
 | [V1.2](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.2) | 连续视频、摄像头接口、软件模拟器、实时监控和实验审计 | 电脑端与本机模拟器连续运行两小时 |
@@ -17,6 +32,8 @@ LightFlow 在电脑上用 YOLOv8n 检测人员，统计教室前、中、后三�
 | [V1.0](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.0) | 静态图片检测、三区六灯联动与控制面板 | 竞赛原型整理版 |
 
 ## V1.3.1 跟踪与自适应延时
+
+以下各节保留三区基线的命令。六区与动态分区实验使用 [V1.4 入口](docs/SPATIAL.md)。
 
 [下载离线交互报告](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/download/v1.3.1/LightFlow-v1.3.1-tracking.html)后直接用浏览器打开。它提供场景时间轴、延时策略取舍和匿名轨迹指标，不包含原始录像。
 
@@ -126,6 +143,6 @@ python tests/build_review.py
 
 ## 使用范围
 
-LF3 协议要求配套的 [V1.3 固件](firmware)。使用 V1.1 固件时必须显式选择 `--policy immediate`。板端开放热点仅供隔离测试，单一发送端控制。V1.3 已做 ESP-IDF 编译和主机协议测试，尚未在板端完成新版实测。
+LF4 需要 [V1.4 固件](firmware)，该固件兼容 LF3。使用 V1.1 固件时必须显式选择 `--policy immediate`。板端开放热点仅供隔离测试，单一发送端控制。V1.3 已做 ESP-IDF 编译和主机协议测试，尚未在板端完成新版实测。
 
 [后续路线](docs/ROADMAP.md) · [版本与协作](UPLOAD.md)

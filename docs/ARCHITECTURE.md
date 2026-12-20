@@ -1,4 +1,21 @@
-# V1.3 程序调用关系与接口
+# 智光随行程序调用关系与接口
+
+## V1.4 分区控制
+
+[入口和参数](SPATIAL.md)对应以下代码路径。`spatial.layout` 读配置并生成灯位、回路与分区的映射。`spatial.studio` 在本机提供可编辑模拟或只读视频监控。两条路径共用 `spatial.runtime.Run`。
+
+```text
+摄像头或视频 → spatial.video → YOLOv8n → 可选跟踪 → 四角投影 ┐
+工作台      → 俯视图坐标或模拟断流                          ├→ Sensor.assign
+                                                              ↓
+每区人数 → Lighting.step → 按回路编码 LF4 → TCP 回执 → HTTP 与 GPIO 回读
+                                                              ↓
+                   事件入库与 CSV 导出 → spatial.audit 复算 ────┘
+```
+
+传输仅包含会话、时间、人数、回路分配和输出。摄像头画面留在本机。模拟端使用 `SpatialBoard`，设备端逻辑位于 `firmware/main/spatial.hpp`。时序控制沿用 `control`，默认三区模式保留旧映射，空间模式显式提供区域数及回路表。
+
+## V1.3 三区接口
 
 ## 连续处理
 

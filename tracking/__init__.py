@@ -76,7 +76,7 @@ class Tracker:
         elif self.kind != "none":
             self.engine = make_ultra(self.kind, self.hz, self.high, self.low)
 
-    def step(self, at, boxes, height):
+    def step(self, at, boxes, height, *, locate=None):
         if not math.isfinite(at) or at < 0 or self.last is not None and at <= self.last:
             raise ValueError("跟踪需要严格递增的时间戳")
         if height <= 0 or not math.isfinite(height):
@@ -128,14 +128,20 @@ class Tracker:
         supported = {}
         for t in tracks:
             b = boxes[t.index]
-            z = zone_index((b[1] + b[3]) / 2, height)
+            z = locate(b) if locate else zone_index((b[1] + b[3]) / 2, height)
+            if z is None:
+                continue
             if t.id is None:
                 continue
             if t.index in keep:
                 supported[t.id] = (z, None)
                 continue
             prev_zone, first_weak = self.previous.get(t.id, (None, None))
-            if prev_zone == z and t.zone(height) == z and b[4] > self.low:
+            if (
+                prev_zone == z
+                and (locate(t.rect) if locate else t.zone(height)) == z
+                and b[4] > self.low
+            ):
                 since = at if first_weak is None else first_weak
                 if self.weak_limit is None or at - since < self.weak_limit - 1e-9:
                     keep.add(t.index)

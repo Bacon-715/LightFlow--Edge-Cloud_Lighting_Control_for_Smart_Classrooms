@@ -1,5 +1,12 @@
 # 智光随行 · 版本更新记录
 
+## [V1.4 · 六区独立感知与自适应空间分区](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.4)
+
+- 用 `run_spatial.py` 打开分区工作台。标准教室按左前、右前、左中、右中、左后独立计数、计时和控制。保留 `run_video.py` 的三区对照路径。
+- 新增按教室面积、座位排数、灯位、灯数与共用回路自动分区的算法。支持规则与不规则灯位、相机四角标定、人员跟踪和跨区防抖。可导入、导出布局并逐帧复算。
+- 增加 LF4 可变长度消息、电脑模拟器、ESP32-S3 固件及网页回读。软件最多 64 路，现有固件最多 6 路。缺少明确接线或超出容量时拒绝实板控制。
+- 通过 106 项自动化测试、64 种六区占用组合、6 个示例的 48 个单点检查和 96 个随机布局验证。ESP-IDF 5.5.4 编译通过。实板、实地分区精度和节能量待验证。详见[使用说明](docs/SPATIAL.md)。
+
 ## [V1.3.1 · 人员跟踪对照与自适应延时优化](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3.1)
 
 - 新增 SORT 本地实现，接入 Ultralytics ByteTrack 和 BoT-SORT。保留无跟踪、仅高分 ByteTrack 对照。实时控灯保留高分观察，弱检测只在相同轨迹和区域内限时续接。

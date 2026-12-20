@@ -50,7 +50,7 @@ class TemporalController(Controller):
 
     def heartbeat(self):
         data = self.status()
-        if data.get("firmware") != "1.3":
+        if data.get("firmware") not in ("1.3","1.4"):
             raise ValueError("V1.3 延时控制需要配套固件或内置模拟器")
         packet = Frame(data["epoch"], data["seq"] + 1, data["uptimeMs"])
         transmit(packet, self.host, self.tcp_port, self.timeout)
@@ -60,7 +60,7 @@ class TemporalController(Controller):
         state = {"ack": 0}
         try:
             data = self.status()
-            if data.get("firmware") != "1.3":
+            if data.get("firmware") not in ("1.3","1.4"):
                 raise ValueError("协议版本不匹配")
             before = observed(data)
             manual = data["manualMode"]

@@ -259,7 +259,7 @@
         <div class="col">
             <div class="card">
                 <div class="card-title">
-                    <span>🏫 教室分区（前区、中区、后区）</span>
+                    <span>🏫 教室分区与回路</span>
                 </div>
                 <div class="classroom-container">
                     <canvas id="classCanvas" width="500" height="400" style="width:100%; height:auto;"></canvas>
@@ -278,7 +278,7 @@
                 </div>
                 <div class="lamps-grid" id="lampsGrid"></div>
                 <div id="decisionMsg" style="margin-top: 16px; font-size:0.85rem; background:#00000030; padding:8px; border-radius:16px; text-align:center;">
-                    V1.3 可在无人确认期间保留灯态。手动模式优先。
+                    V1.4 支持分区独立控制，等待期间可保留灯态。手动模式优先。
                 </div>
             </div>
         </div>
@@ -291,6 +291,12 @@
     const ESP = '';
     let lightLevel = 1;
     let peopleCount = [0,0,0];
+    let channelZone = [];
+    function zoneTitle(i){
+        if(!channelZone.length)return areaNames[i+1];
+        const pins=channelZone.flatMap((z,p)=>z===i+1?[p+1]:[]);
+        return 'Z'+(i+1)+' · 回路 '+pins.join(' / ');
+    }
     // ✅ 新增：标记当前是否为手动模式
     let isManualMode = false;
 
@@ -318,6 +324,18 @@
         ctx.font = 'bold 12px "Segoe UI"';
         ctx.fillText('📖 讲台', podium.x+50, podium.y+20);
 
+        if(channelZone.length){
+            peopleCount.forEach((n,i)=>{
+                const x=20+235*(i%2), y=65+106*Math.floor(i/2);
+                ctx.fillStyle=n>0?'#177262':'#385269';
+                ctx.fillRect(x,y,222,90);
+                ctx.fillStyle='white';ctx.font='bold 16px sans-serif';
+                ctx.fillText(zoneTitle(i),x+12,y+30);
+                const lit=channelZone.filter((z,j)=>z===i+1&&lampStates[j+1]).length;
+                ctx.fillText(n+' 人  ·  已开 '+lit+' 路',x+12,y+63);
+            });
+            return;
+        }
         zones.forEach(zone => {
             const x = 60;
             const w = width - 120;
@@ -386,7 +404,7 @@
         const lit = Object.keys(lampStates).filter(i => lampStates[i]);
         const rows = [
             ['光照等级（模拟）', ['暗','中','强'][lightLevel] || '未知'],
-            ...peopleCount.map((count,i) => [areaNames[i+1], count + ' 人']),
+            ...peopleCount.map((count,i) => [zoneTitle(i), count + ' 人']),
             [isManualMode ? '手动输出' : '自动输出', lit.length ? '灯 ' + lit.join(', ') : '全灭']
         ];
         document.getElementById('sensorPanel').innerHTML = rows.map(([label,value]) =>
@@ -406,11 +424,12 @@
             const response = await fetch(ESP+'/status', {cache:'no-store',signal:AbortSignal.timeout(1800)});
             const data = await response.json();
             if(seq !== statusRequest)return;
-            if(!response.ok || !Array.isArray(data.peopleCount) || data.peopleCount.length !== 3 ||
+            if(!response.ok || !Array.isArray(data.peopleCount) || (data.protocol===4 ? (data.peopleCount.length<1 || data.peopleCount.length>6 || !Array.isArray(data.channelZone)) : data.peopleCount.length!==3) ||
                !data.peopleCount.every(n => Number.isInteger(n) && n >= 0)) throw new Error('无效人数');
             for(let i=1;i<=6;i++)lampStates[i]=data[i]===true||data[i]==='true';
             lightLevel = data.lightLevel;
             peopleCount = data.peopleCount;
+            channelZone = data.protocol===4 ? data.channelZone : [];
             isManualMode = data.manualMode === true || data.manualMode === 'true';
             document.getElementById('autoModeBtn').classList.toggle('active',!isManualMode);
             document.getElementById('manualModeBtn').classList.toggle('active',isManualMode);

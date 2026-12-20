@@ -33,7 +33,7 @@ async function exercise(browser){
     }
     let verified = false;
     try{
-        assert(['1.1','1.3'].includes((await json('/status')).firmware));
+        assert(['1.1','1.3','1.4'].includes((await json('/status')).firmware));
         verified = true;
         for (const [name,url] of [['device',base+'/'],['pc','http://127.0.0.1:9000/']]){
             assert.equal((await json('/mode/auto')).mode,'auto');

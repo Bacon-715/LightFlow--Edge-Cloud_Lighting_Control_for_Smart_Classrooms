@@ -17,21 +17,26 @@ HOST = "127.0.0.1"
 FAULTS = ("drop_ack", "disconnect", "timeout")
 
 
-def _receive(sock):
+def _receive(sock, spatial=False):
     # The firmware accepts one record ending in FIN. A line break alone is insufficient.
     buf = bytearray()
     sock.settimeout(1)
-    while len(buf) < 64:
+    limit = 512 if spatial else 64
+    while len(buf) < limit:
         try:
-            part = sock.recv(64 - len(buf))
+            part = sock.recv(limit - len(buf))
         except TimeoutError:
             return None
         if not part:
             break
         buf.extend(part)
-    if len(buf) == 64:
+    if len(buf) == limit:
         return None
     record = bytes(buf).removesuffix(b"\n").removesuffix(b"\r")
+    if spatial:
+        from spatial.transport import parse as parse_spatial
+
+        return parse_spatial(record)
     if record.startswith((b"P3 ", b"V3 ")):
         return parse(record)
     if record in (b"area 0", b"area 0 count 0"):
@@ -46,7 +51,7 @@ def _receive(sock):
 class _Counts(BaseRequestHandler):
     def handle(self):
         board = self.server.board
-        packet = _receive(self.request)
+        packet = _receive(self.request, getattr(board, "spatial", False))
         if packet is None:
             self.request.sendall(b"ERR\n")
             return
@@ -291,14 +296,17 @@ class Simulator:
             single = path == "/control"
             if "cmd" not in params or (single and "lamp" not in params):
                 return {"error": "missing lamp/cmd params" if single else "missing cmd param"}
-            if single and not re.fullmatch("[1-6]", params["lamp"]):
-                return {"error": "lamp must be 1-6"}
+            if single and not (
+                re.fullmatch("[1-9][0-9]?", params["lamp"])
+                and int(params["lamp"]) <= len(self._lamps)
+            ):
+                return {"error": f"lamp must be 1-{len(self._lamps)}"}
             if params["cmd"] not in ("on", "off"):
                 return {"error": "cmd must be on or off"}
             if not self._manual:
                 return {"error": "switch to manual mode first"}
             on = params["cmd"] == "on"
-            lamps = self._lamps.copy() if single else [on] * 6
+            lamps = self._lamps.copy() if single else [on] * len(self._lamps)
             if single:
                 lamps[int(params["lamp"]) - 1] = on
             self._gate.rotate()

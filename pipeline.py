@@ -129,7 +129,7 @@ def run(args, directory):
             state = controller.status()
             if args.fast and not state.get("simulated"):
                 raise ValueError("实物回放禁止加速，请取消 --fast 或选择模拟器")
-            if state.get("firmware") == "1.3":
+            if state.get("firmware") in ("1.3","1.4"):
                 controller = TemporalController(
                     args.host,
                     args.tcp_port,

@@ -1,0 +1,7 @@
+{
+  "name":"样图示例 · 近似透视",
+  "width_m":8, "depth_m":9, "seat_rows":6,
+  "columns":2, "lamp_count":6, "channels":6,
+  "anchor":"center", "target_m2":12, "rows_per_zone":2,
+  "quad":[[0,0.60837],[1,0.60837],[0.877875,0.036],[0.122125,0.036]]
+}

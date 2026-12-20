@@ -1,0 +1,8 @@
+{
+  "name": "标准教室 · 2 列 3 行（示例）",
+  "width_m": 8, "depth_m": 9, "seat_rows": 6,
+  "lamp_count": 6, "columns": 2, "channels": 6,
+  "target_m2": 12, "rows_per_zone": 2,
+  "anchor": "center",
+  "quad": [[0,1],[1,1],[1,0],[0,0]]
+}

@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "protocol.hpp"
+#include "spatial.hpp"
 #include "esp_app_desc.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -35,6 +36,8 @@ extern const uint8_t display_html_end[]   asm("_binary_display_html_end");
 
 static const char *TAG = "SmartLight";
 static lf3::Gate gate;
+static lf4::Frame spatial;
+static int active_protocol = 0;
 static uint64_t uptime_ms() { return (uint64_t)esp_timer_get_time() / 1000; }
 
 // ===================== GPIO / LED State =====================
@@ -180,14 +183,27 @@ static esp_err_t h_display(httpd_req_t *req) {
 }
 
 static esp_err_t h_status(httpd_req_t *req) {
-    char json[512];
+    char json[640];
     xSemaphoreTake(g_mutex, portMAX_DELAY);
     const uint64_t now = uptime_ms();
     int levels[6];
     for (int i = 0; i < 6; ++i) levels[i] = gpio_get_level((gpio_num_t)LED_GPIO_MAP[i]);
+    char counts[40]={},map[24]={};
+    if(active_protocol==4){
+        for(int k=0;k<spatial.n;k++){
+            size_t n=strlen(counts);
+            snprintf(counts+n,sizeof(counts)-n,"%s%d",k?",":"",spatial.counts[k]);
+        }
+        for(int k=0;k<spatial.c;k++){
+            size_t n=strlen(map);
+            snprintf(map+n,sizeof(map)-n,"%s%d",k?",":"",spatial.mapping[k]);
+        }
+    }else{
+        snprintf(counts,sizeof(counts),"%d,%d,%d",g_st.areaPeople[1],g_st.areaPeople[2],g_st.areaPeople[3]);
+    }
     snprintf(json, sizeof(json),
         "{\"1\":%s,\"2\":%s,\"3\":%s,\"4\":%s,\"5\":%s,\"6\":%s,"
-        "\"occupiedArea\":%d,\"peopleCount\":[%d,%d,%d],"
+        "\"occupiedArea\":%d,\"peopleCount\":[%s],\"channelZone\":[%s],\"capacity\":6,\"protocol\":%d,"
         "\"lightLevel\":%d,\"manualMode\":%s,\"firmware\":\"%s\","
         "\"gpioLevels\":[%d,%d,%d,%d,%d,%d],"
         "\"epoch\":%u,\"seq\":%u,\"uptimeMs\":%llu,\"link\":\"%s\"}",
@@ -198,7 +214,7 @@ static esp_err_t h_status(httpd_req_t *req) {
         g_st.lampStates[4] ? "true" : "false",
         g_st.lampStates[5] ? "true" : "false",
         g_st.occupiedArea,
-        g_st.areaPeople[1], g_st.areaPeople[2], g_st.areaPeople[3],
+        counts, map, active_protocol,
         g_st.lightLevel,
         g_st.manualMode ? "true" : "false", esp_app_get_description()->version,
         levels[0], levels[1], levels[2], levels[3], levels[4], levels[5],
@@ -341,12 +357,12 @@ static void handle_people_count(int front, int middle, int back, const bool *lam
 }
 
 // One ASCII record per connection. FIN terminates the record; a timeout never does.
-static bool receive_counts(int client, lf3::Frame &frame, bool &v3) {
+static bool receive_counts(int client, lf3::Frame &frame, bool &v3, lf4::Frame &v4, bool &is4) {
     int *counts=frame.people;
     struct timeval timeout = {1, 0};
     if (setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0)
         return false;
-    char msg[64] = {};
+    char msg[128] = {};
     size_t used = 0;
     while (used < sizeof(msg)) {
         int n = recv(client, msg + used, sizeof(msg) - used, 0);
@@ -355,8 +371,11 @@ static bool receive_counts(int client, lf3::Frame &frame, bool &v3) {
         used += n;
     }
     if (used == 0 || used == sizeof(msg) || memchr(msg, '\0', used)) return false;
+    is4 = !strncmp(msg, "V4 ", 3);
+    if (!is4 && used>=64) return false;
     if (msg[used - 1] == '\n') msg[--used] = '\0';
     if (used && msg[used - 1] == '\r') msg[--used] = '\0';
+    if(is4) return lf4::parse(msg,v4);
     v3 = !strncmp(msg, "V3 ", 3) || !strncmp(msg, "P3 ", 3);
     if (v3) return lf3::parse(msg, frame);
     if (!strcmp(msg, "area 0") || !strcmp(msg, "area 0 count 0")) return true;
@@ -411,18 +430,39 @@ static void tcp_server_task(void *pv) {
         last_accept_error = 0;
 
         lf3::Frame frame = {};
-        bool v3 = false;
+        bool v3 = false, is4=false;
+        lf4::Frame v4{};
         char reply[40] = "ERR\n";
-        if (receive_counts(client, frame, v3)) {
+        if (receive_counts(client, frame, v3, v4, is4)) {
             xSemaphoreTake(g_mutex, portMAX_DELAY);
             const uint64_t now = uptime_ms();
-            if (v3 && gate.accept(frame, now, g_st.manualMode, g_st.lampStates)) {
+            if(is4){
+                if((!gate.seq || active_protocol==4) &&
+                    lf4::accept(gate,spatial,v4,now,g_st.manualMode,g_st.lampStates)){
+                    spatial=v4;
+                    active_protocol=4;
+                    int max_count=0;
+                    g_st.occupiedArea=0;
+                    for(int i=0;i<v4.n;++i){
+                        if(v4.counts[i]>max_count){
+                            max_count=v4.counts[i];
+                            g_st.occupiedArea=i+1;
+                        }
+                    }
+                    if(!g_st.manualMode){
+                        for(int i=0;i<v4.c;++i) set_led(i+1,v4.mask[i]);
+                    }
+                    snprintf(reply,sizeof(reply),"OK %u %u\n",(unsigned)gate.epoch,(unsigned)gate.seq);
+                }
+            } else if (v3 && (!gate.seq || active_protocol==3) && gate.accept(frame, now, g_st.manualMode, g_st.lampStates)) {
+                active_protocol=3;
                 if (!frame.ping) handle_people_count(frame.people[0],frame.people[1],
                                                       frame.people[2],frame.lamps);
                 snprintf(reply,sizeof(reply),"OK %u %u\n",(unsigned)frame.epoch,(unsigned)frame.seq);
             } else if (!v3 && gate.seq == 0) {
                 // Once LF3 is active, a timeout alone must not enable legacy immediate-off.
                 gate.rotate();
+                active_protocol=1;
                 handle_people_count(frame.people[0],frame.people[1],frame.people[2],nullptr);
                 strcpy(reply, "OK\n");
             }
