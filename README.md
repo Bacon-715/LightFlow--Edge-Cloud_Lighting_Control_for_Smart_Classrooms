@@ -1,6 +1,6 @@
 # 智光随行 · LightFlow
 
-**面向智慧教室的分区照明控制系统 · V1.4**
+**面向智慧教室的分区照明控制系统 · V1.4.1**
 
 LightFlow 用人员位置判断教室各区的占用情况，按区控制照明。默认示例宽 8 米、进深 9 米，6 排座位对应 2 列 × 3 行的 6 个独立区域。只有左前区有人时，右前灯可以保持关闭。每区独立计时，默认在连续有效观测无人满 60 秒后关灯。
 
@@ -16,7 +16,11 @@ python -S run_spatial.py --open
 2. 在“布局设置”更改尺寸、座位排数和灯具数量，或填入实测灯位与接线。生成方案并导出 JSON。算法根据给定参数推算分区，支持共用回路与非均匀布灯。
 3. 需要接入 YOLOv8n 和跟踪器时，按[相机标定与视频运行说明](docs/SPATIAL.md#视频与相机)配置。软件可模拟 1～64 路，当前 ESP32-S3 固件支持 6 路，已编译，实板待测。
 
-[下载独立 HTML 演示](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/download/v1.4/LightFlow-v1.4-zones.html)可直接回放 6 套示例的单点测试。编辑参数、多区域同时放人和延时测试使用上面的工作台。
+[下载分区演示](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/download/v1.4.1/LightFlow-v1.4.1-zones.html)可离线查看 6 套布局。要同时放入多人或修改接线，可在工作台选择“自动划分 · 只合并相邻区域”，查看共用回路是否把一个区域分隔成几块。
+
+[下载照明策略对照](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/download/v1.4.1/LightFlow-v1.4.1-benchmark.html)后直接打开，选择“长时遮挡”，把采样时间移到第 97 秒，依次点击“六区 · 60 秒”和“六区 · 自适应 V2”。两种策略对右前灯的处理不同。可导出对照表和六路逐帧 CSV。
+
+六段合成场景中，自适应 V2 比固定 60 秒少一次误关，多亮 243 灯秒。实测占用及照度仍待标注和测量，默认延时保持 60 秒。详见[八种策略的实验设计与标注方法](docs/SPATIAL_REVIEW.md)。
 
 [分区算法、相机标定与验收](docs/SPATIAL.md) · [版本更新](CHANGELOG.md) · [跟踪与延时实验](docs/TRACKING.md) · [防误关策略与实验](docs/CONTROL.md) · [程序架构](docs/ARCHITECTURE.md) · [模拟器](docs/SIMULATOR.md) · [视觉模块](docs/VISION.md) · [硬件复测](docs/HARDWARE.md) · [已知问题](docs/KNOWN_ISSUES.md)
 
@@ -24,6 +28,7 @@ python -S run_spatial.py --open
 
 | 版本 | 主要更新 | 验证范围 |
 | --- | --- | --- |
+| [V1.4.1](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.4.1) | 相邻分区、回读异常保护、灯时复算与离线对照 | 256 组布局、12 组共线压力测试、8 种策略、历史回放兼容性 |
 | [V1.4](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.4) | 六区独立控制、自动分区、四点标定、可变回路 | 64 种占用组合、随机布局、样图与视频回放、固件编译 |
 | [V1.3.1](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3.1) | SORT、ByteTrack、BoT-SORT 对照，低分续接和自适应延时 V2 | 公开行人序列、项目视频与合成场景，实地效果待验证 |
 | [V1.3](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.3) | 三区延时、防误关、通信保护、离线对照与逐帧复算 | 电脑端和模拟器验证，固件已编译，实板待测 |

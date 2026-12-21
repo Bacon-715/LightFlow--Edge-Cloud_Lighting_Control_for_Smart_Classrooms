@@ -68,6 +68,10 @@ def main(argv=None):
     room = load_layout(a.layout)
     cfg = settings(room, a.policy, a.delay, a.zone_delays, a.vote_window, a.max_gap)
     if a.plan:
+        if a.plan.resolve() == a.layout.resolve() or (
+            a.plan.exists() and a.layout.samefile(a.plan)
+        ):
+            raise ValueError("导出计划不能覆盖输入布局，请另选 --plan 文件")
         a.plan.parent.mkdir(exist_ok=True, parents=True)
         dump(a.plan, room.describe())
         print(f"生成 {room.n} 区、{len(room.points)} 盏、{room.channels} 路", a.plan)

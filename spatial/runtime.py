@@ -4,6 +4,8 @@ from dataclasses import asdict
 import csv
 from http.client import HTTPException
 import json
+import math
+from numbers import Integral, Real
 from pathlib import Path
 import sqlite3
 
@@ -57,7 +59,11 @@ class Journal:
         dump(self.path / "layout.json", room.config)
         dump(self.path / "plan.json", room.describe())
         self.config = dict(
-            settings=asdict(cfg), margin=margin, layout_hash=room.fingerprint, **meta
+            settings=asdict(cfg),
+            margin=margin,
+            layout_hash=room.fingerprint,
+            plan_version=2,
+            **meta,
         )
         dump(self.path / "config.json", self.config)
         self.file = (self.path / "frames.csv").open("x", encoding="utf-8-sig", newline="")
@@ -70,14 +76,13 @@ class Journal:
         self.rows = self.acks = self.invalid = 0
 
     def append(self, e):
+        payload = json.dumps(e, separators=(",", ":"), allow_nan=False)
+        index = self.rows + 1
+        self.db.execute("INSERT INTO events VALUES(?,?)", (index, payload))
+        self.csv.writerow(csv_line(index, e))
         self.rows += 1
         self.acks += int(e["ack"])
         self.invalid += int(not e["valid"])
-        self.db.execute(
-            "INSERT INTO events VALUES(?,?)",
-            (self.rows, json.dumps(e, separators=(",", ":"), allow_nan=False)),
-        )
-        self.csv.writerow(csv_line(self.rows, e))
         if self.rows % 20 == 0:
             self.file.flush()
             self.db.commit()
@@ -87,6 +92,31 @@ class Journal:
         self.db.commit()
         self.db.close()
         dump(self.path / "summary.json", dict(rows=self.rows, acks=self.acks, invalid=self.invalid))
+
+
+def observation(positions, ids):
+    """Freeze one observation before making any decisions or writing JSON."""
+    coords = []
+    for x, y in positions:
+        if len(coords) >= 100:
+            raise ValueError("单帧最多 100 人")
+        if not all(
+            isinstance(a, Real) and not isinstance(a, bool) and math.isfinite(a) for a in (x, y)
+        ):
+            raise ValueError("定位坐标必须是有限数值")
+        coords.append([float(x), float(y)])
+    if ids is None:
+        return coords, None
+    tracks = []
+    for tid in ids:
+        if isinstance(tid, Integral) and not isinstance(tid, bool):
+            tid = int(tid)
+        elif tid is not None and not (isinstance(tid, str) and tid.strip()):
+            raise ValueError("轨迹编号无效")
+        tracks.append(tid)
+        if len(tracks) > len(coords):
+            raise ValueError("轨迹编号与人数不匹配")
+    return coords, tracks
 
 
 class Run:
@@ -145,10 +175,16 @@ class Run:
         source_frame=None,
         cycle=0,
     ):
-        import math
-
-        if not math.isfinite(at) or at < 0 or self.t is not None and at <= self.t:
+        if (
+            isinstance(at, bool)
+            or not isinstance(at, Real)
+            or not math.isfinite(at)
+            or at < 0
+            or self.t is not None
+            and at <= self.t
+        ):
             raise ValueError("采样时间必须非负且递增")
+        at = float(at)
         if self.t is not None and at - self.t > self.cfg.max_gap + 1e-9:
             sensor_reset = True
         self.t = at
@@ -157,13 +193,13 @@ class Run:
         old = self.last
         event = dict(
             t=at,
-            positions=list(positions),
-            ids=ids,
+            positions=[],
+            ids=None,
             image=image,
             points=[],
             outside=0,
             valid=False,
-            error=fault,
+            error=str(fault) if fault else "",
             sensor_reset=sensor_reset or self.reset,
             source_frame=source_frame,
             cycle=cycle,
@@ -176,6 +212,8 @@ class Run:
         )
         if not fault:
             try:
+                positions, ids = observation(positions, ids)
+                event.update(positions=positions, ids=ids)
                 counts, points, skipped = self.sensor.assign(positions, image=image, ids=ids)
                 event.update(points=points, outside=skipped)
                 if skipped and not points:
@@ -183,8 +221,16 @@ class Run:
                 result = self.link.apply(counts, at, started)
                 event.update(**result, valid=True, counts=counts)
                 self.reset = False
-            except (OSError, HTTPException, ValueError, AttributeError, KeyError, TypeError) as exc:
-                event["error"] = str(exc)
+            except (
+                OSError,
+                HTTPException,
+                ValueError,
+                AttributeError,
+                KeyError,
+                TypeError,
+                OverflowError,
+            ) as exc:
+                event["error"] = str(exc) or type(exc).__name__
         if not event["valid"]:
             self.invalidate()
             # A lost ACK may follow an applied command. Never assume failure means all off.
@@ -193,7 +239,15 @@ class Run:
                 event.update(
                     mask=self.link.preflight(state), manual=state["manualMode"], readback=True
                 )
-            except (OSError, HTTPException, ValueError, AttributeError, KeyError, TypeError):
+            except (
+                OSError,
+                HTTPException,
+                ValueError,
+                AttributeError,
+                KeyError,
+                TypeError,
+                OverflowError,
+            ):
                 event["readback"] = False
         self.last = event
         self.count += 1

@@ -193,6 +193,103 @@ def random_plans():
     return dict(layouts=96, points=9600, max_area_error_m2=worst, zone_counts=sorted(sizes))
 
 
+def verify_connected(out):
+    """Pair each regular/irregular plan with its connected counterpart."""
+    rng = random.Random(141)
+    rows = []
+    for n in range(1, 65):
+        for variant in range(4):
+            width, depth = rng.randint(4, 20), rng.randint(5, 24)
+            cfg = dict(
+                width_m=width,
+                depth_m=depth,
+                seat_rows=rng.randint(1, 24),
+                lamp_count=n,
+                channels=n if variant % 2 == 0 else rng.randint(1, n),
+                max_zones=rng.randint(1, n),
+            )
+            if variant >= 2:
+                # Distinct points on a 100 x 100 lattice, no near-duplicate rejection.
+                cfg["lamps"] = [
+                    [(p % 100 + 0.5) * width / 100, (p // 100 + 0.5) * depth / 100]
+                    for p in rng.sample(range(10000), n)
+                ]
+            original = plan(cfg)
+            paired = plan(dict(cfg, mode="connected"))
+            before, after = (r.describe()["topology"] for r in (original, paired))
+            validate(
+                original.n == paired.n and original.channels == paired.channels, "changed capacity"
+            )
+            validate(max(after["zone_parts"] + after["circuit_parts"]) == 1, "disconnected merge")
+            validate(
+                all(paired.locate(*p) == z for p, z in zip(paired.points, paired.zones)),
+                "site mismatch",
+            )
+            validate(math.isclose(sum(paired.sizes), width * depth, rel_tol=1e-8), "coverage")
+            rows.append(
+                dict(
+                    lamps=n,
+                    variant=variant,
+                    width=width,
+                    depth=depth,
+                    channels=paired.channels,
+                    zones=paired.n,
+                    auto_max_parts=max(before["zone_parts"]),
+                    connected_max_parts=max(after["zone_parts"]),
+                    auto_max_circuit_parts=max(before["circuit_parts"]),
+                    connected_max_circuit_parts=max(after["circuit_parts"]),
+                )
+            )
+    save(out / "connectivity.csv", rows)
+    return dict(
+        layouts=len(rows),
+        auto_split=sum(r["auto_max_parts"] > 1 for r in rows),
+        connected_split=sum(r["connected_max_parts"] > 1 for r in rows),
+        auto_split_circuit=sum(r["auto_max_circuit_parts"] > 1 for r in rows),
+        connected_split_circuit=sum(r["connected_max_circuit_parts"] > 1 for r in rows),
+    )
+
+
+def verify_shared_row(out):
+    """Targeted stress case: one long middle circuit separates two side seats."""
+    rows = []
+    for w, d in product((4, 6, 8, 10), (3, 6, 9)):
+        cfg = dict(
+            name=f"中排共线 · {w} × {d} 米",
+            width_m=w,
+            depth_m=d,
+            seat_rows=6,
+            lamps=[
+                [w * 0.1, d / 6, 1],
+                [w * 0.1, d / 2, 2],
+                [w * 0.9, d / 2, 2],
+                [w * 0.1, d * 5 / 6, 3],
+            ],
+            max_zones=2,
+            target_m2=4,
+        )
+        if (w, d) == (8, 6):
+            dump(out / "shared-row.json", cfg)
+        pair = dict(width_m=w, depth_m=d)
+        for mode in ("auto", "connected"):
+            r = plan(dict(cfg, mode=mode))
+            report = r.describe()["topology"]
+            validate(
+                r.pins == (1, 2, 2, 3) and r.n == 2 and max(report["circuit_parts"]) == 1,
+                "wiring or target changed",
+            )
+            pair[mode + "_zones"] = " ".join(map(str, r.zones))
+            pair[mode + "_max_parts"] = max(report["zone_parts"])
+        validate(pair["connected_max_parts"] == 1, "separated region")
+        rows.append(pair)
+    save(out / "shared-row.csv", rows)
+    return dict(
+        layouts=len(rows),
+        auto_split=sum(r["auto_max_parts"] > 1 for r in rows),
+        connected_split=sum(r["connected_max_parts"] > 1 for r in rows),
+    )
+
+
 def generate(out):
     out.mkdir(exist_ok=False, parents=True)
     cases = {}
@@ -245,6 +342,8 @@ def generate(out):
         crossing=verify_crossing(out),
         projection=verify_geometry(out),
         random=random_plans(),
+        connectivity=verify_connected(out),
+        shared_row=verify_shared_row(out),
         layouts=entries,
     )
     dump(out / "summary.json", result)

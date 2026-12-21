@@ -72,6 +72,17 @@ async function main(){
     await p.click('#apply');await until(()=>room.n===3&&room.explicit);
     await clickAt(1,1.1);await until(()=>last.event.mask==='010');
     pass('invalid layout rejected, nonsequential wiring');
+    await p.setInputFiles('#file',path.join(out,'validation','shared-row.json'));
+    await until(()=>room.n===2&&room.topology.zone_parts[0]===2);
+    assert(await p.locator('#topology').isVisible());
+    assert.match(await p.locator('#topology').innerText(),/分区 1（2 块）/);
+    await p.click('#configure');await p.selectOption('#rule','connected');
+    await p.click('#apply');await until(()=>room.config.mode==='connected'&&room.n===2);
+    assert(await p.locator('#topology').isHidden());
+    assert.deepEqual(await p.evaluate(()=>room.pins),[1,2,2,3]);
+    await p.click('#manual');await p.click('#pin1');
+    await until(()=>$('zone0').querySelector('em').textContent==='部分开启');
+    pass('topology warning, adjacent-only regrouping, partial manual output');
     await p.selectOption('#presets','standard');await until(()=>room.n===6);
     await p.click('#configure');
     await p.fill('#width','9');await p.fill('#depth','12');await p.fill('#rows','8');
@@ -106,6 +117,7 @@ async function main(){
     await clickAt(7,7.8);await until(()=>last.event.mask==='000001');
     await p.selectOption('#presets','hall');await until(()=>room.n===12);
     await clickAt(10,10.2);await until(()=>last.event.mask==='000000000001');
+    assert.match(await p.locator('#mode').textContent(),/离线回放 · V1\.4\.1/);
     pass('offline viewer');
   }
   assert.deepEqual(errors,[]);

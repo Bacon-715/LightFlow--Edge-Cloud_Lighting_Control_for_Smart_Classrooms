@@ -160,8 +160,13 @@ class Studio:
                 self.points = []
             elif cmd == "step":
                 seconds = number(body.get("seconds"), "秒数", 1, 120, True)
-                for _ in range(seconds):
-                    self.tick(1.0)
+                # Advance by valid observation intervals, even with a max_gap below 1 s.
+                step_length = min(1.0, self.run.cfg.max_gap)
+                if step_length < seconds / 1200:
+                    raise ValueError("最大采样间隔过短，请减少快进秒数或增加 --max-gap")
+                steps = math.ceil(seconds / step_length)
+                for _ in range(steps):
+                    self.tick(seconds / steps)
                 self.mark = time.monotonic()
                 return dict(live=self.live())
             elif cmd == "fault":

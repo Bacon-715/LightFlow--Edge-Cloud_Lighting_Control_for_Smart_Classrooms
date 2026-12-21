@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智光随行 · 照明策略对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#183239;background:#f2f5f4;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:30px 28px 48px}
+header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;color:#146864;letter-spacing:.08em;font-weight:650;border-bottom:1px solid #c8dad6;padding-bottom:15px}
+h1{font-size:clamp(27px,4vw,40px);letter-spacing:-.03em;margin:22px 0 4px;line-height:1.3}h2{font-size:20px;margin:0 0 6px}p{margin:4px 0;color:#4e676a}small{font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}.cards div{background:#124944;border-radius:12px;color:white;padding:18px 20px}.cards b{display:block;font-size:32px;line-height:1.4}.cards small{color:#c3e3d9}
+section{padding:22px 24px;margin-top:18px;background:white;border:1px solid #dbe5e3;border-radius:14px}
+.row{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+select,button{font:inherit;color:inherit;cursor:pointer}select{padding:7px 34px 7px 10px;border:1px solid #abc5c1;border-radius:7px;background:white}button{border:0;border-bottom:1px dotted #328878;background:transparent;padding:0;color:#115f58;font-weight:600}
+.scroll{overflow-x:auto;margin:14px 0}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:right;padding:9px 12px;border-bottom:1px solid #e3ebea}th{font-size:13px;color:#50686b;font-weight:500;background:#f4f7f7}td:first-child,th:first-child{text-align:left}td:first-child{width:235px}tr.pick{background:#e1f5ee}td.bar{position:relative;min-width:145px}td.bar span{display:inline-block;background:#b1ded3;border-radius:3px;height:8px;position:absolute;left:10px;top:calc(50% - 4px)}td.warn{color:#ab3c31}
+#plot{margin-top:15px;display:grid;grid-template-columns:50px 1fr;align-items:center;gap:6px 12px;font-size:13px}
+.rail{height:22px;position:relative;background:#eef2f1;border-radius:4px;overflow:hidden;cursor:crosshair}.rail i{position:absolute;height:100%;top:0}
+.rail:after{content:'';position:absolute;top:0;bottom:0;left:var(--cursor);border-left:2px solid #25373c}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:#40595f;margin:16px 0}.key span:before{content:'';height:11px;width:11px;border-radius:3px;background:var(--dot);display:inline-block;margin-right:6px}
+.scale{margin:5px 0 5px 62px;display:flex;justify-content:space-between;color:#60777b;font-size:12px}input{width:calc(100% - 62px);margin:0 0 8px 62px;accent-color:#15776a}output{display:block;padding:10px 14px;background:#f1f7f5;border-radius:6px;font-size:14px}#insight{color:#174f49;margin-top:14px}summary{cursor:pointer;color:#12695d;font-weight:650}ul{margin-bottom:0;padding-left:20px;color:#496367}li{margin:5px 0}footer{font-size:13px;color:#5d7277;margin-top:18px}
+@media(max-width:700px){main{padding:16px 12px 30px}.cards{grid-template-columns:1fr 1fr;gap:8px}.cards div{padding:10px 12px}.cards b{font-size:25px}section{padding:16px 12px}body{font-size:14px}th,td{padding:8px}select{max-width:100%}#plot{grid-template-columns:40px 1fr;gap:4px 8px}.scale{margin-left:48px}input{margin-left:48px;width:calc(100% - 48px)}}
+</style>
+</head>
+<body>
+<main>
+<header><span>智光随行 · LIGHTFLOW</span><small>V1.4.1　/　合成实验　/　离线</small></header>
+<h1>分区照明策略对照</h1>
+<p>同一间 8 × 9 米示例教室，六盏灯独立接线。六段场景各 240 秒，每秒采样两次。只统计控制输出和持续时间，不推算现场节能率。</p>
+<div class="cards" id="cards"></div>
+<section>
+<div class="row"><h2>用相同的人员轨迹比较方案</h2><select id="filter" aria-label="对照场景"></select></div>
+<p id="note"></p>
+<div class="scroll"><table id="comparison"><thead><tr><th>点击方案查看时序</th><th>亮灯总量 / 灯秒</th><th>有需求未亮 / 回路秒</th><th>空亮 / 回路秒</th><th>误关 / 次</th><th>入场 P95 / 秒</th><th>需求 F1</th></tr></thead><tbody></tbody></table></div>
+<p id="insight"></p>
+<button id="compareCsv">导出当前 8 种方案对照表（CSV）</button>
+</section>
+<section>
+<div class="row"><h2 id="sceneTitle"></h2><select id="scene" aria-label="时序场景"></select></div>
+<p id="desc"></p>
+<div class="key" id="key"></div>
+<div id="plot"></div><div class="scale"><span>0 s</span><span>60</span><span>120</span><span>180</span><span>240 s</span></div>
+<input type="range" id="sample" aria-label="查阅采样时间" min="0" value="0" step="1"><output id="reading"></output>
+<div class="row" style="margin-top:14px"><button id="traceCsv">导出本段需求与灯态（CSV）</button><small>当前方案 · 480 个采样点 · 每回路单列</small></div>
+</section>
+<section>
+<h2>延时多长合适</h2><p>固定六区和 0.15 米距离差门槛，只改变连续无人等待时长。下表始终汇总全部场景。</p>
+<div class="scroll"><table id="sweep"><thead><tr><th>固定延时</th><th>灯秒</th><th>有需求未亮 / 回路秒</th><th>空亮 / 回路秒</th><th>误关次数</th></tr></thead><tbody></tbody></table></div>
+<details open><summary>指标和数据边界</summary><ul>
+<li>有需求未亮包含首次点亮前的等待和已亮后的误关。只有同一回路连续有需求、输出由亮变灭，才计一次误关。每个回路每持续一秒计一个回路秒。</li>
+<li>空亮指对应区域没有补光需求、回路仍开启，包含有意保留的关灯延时。灯秒按亮灯数量乘持续时间累加，每盏灯单独计算。</li>
+<li>需求 F1 将分区人数映射到六路，按有效观测时间汇总。全室常亮不做检测。无正例且无正预测时不定义 F1。入场 P95 只统计已响应的入场事件，脚本按采样时钟计时，不包括设备通信延迟。</li>
+<li id="map"></li><li>各场景都从空场重新开始。真值来自预先编排的座位和轨迹。没有使用现场标注、相机、真实灯具或功率计。</li>
+</ul></details>
+</section>
+<footer>可离线导出。运行 experiments.spatial_benchmark 还可生成轨迹、全量输出、分场景统计和延时对照原始表。</footer>
+</main>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+const data=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
+const names=Object.fromEntries(data.methods.map(([key,name])=>[key,name]));
+let method='v2';
+const f=x=>x==null?'—':x.toLocaleString('zh-CN',{maximumFractionDigits:3});
+$('filter').add(new Option('全部场景','all'));
+for(const [id,[name]] of Object.entries(data.scenes)){
+  for(const box of ['filter','scene'])$(box).add(new Option(name,id));
+}
+const colors=['#eef2f1','#e6ad43','#ca4e43','#188771'],labels=['无需求且关灯','空亮','有需求未亮','有需求且亮灯'];
+$('key').innerHTML=labels.map((x,i)=>'<span style="--dot:'+colors[i]+'">'+x+'</span>').join('');
+$('map').textContent='自动四区将参考面积设为 18 m²，六路对应区域依次为 '+data.mapping4.join('、')+'。标准六区用 12 m²。三区为同一行左右联动。除无滞回组外，跨界使用 0.15 米距离差门槛。';
+$('sample').max=data.duration_s*data.rate-1;
+$('scene').value='occluded';$('sample').value=97*data.rate;
+function update(){
+ const scene=$('filter').value,all=scene==='all',ms=all?data.summary:Object.fromEntries(data.details.filter(x=>x.scene===scene).map(x=>[x.method,x]));
+ const m=ms[method],cap=6*m.duration_s;
+ $('note').textContent=(all?'汇总 24 分钟，每段从空场开始。':data.scenes[scene][1])+' 当前选中 '+names[method]+'。';
+ $('cards').innerHTML=[['累计亮灯',m.lamp_s,'灯秒'],['有需求未亮',m.dark_channel_s,'回路秒'],['空亮',m.idle_channel_s,'回路秒'],['误关灯',m.false_off,'次']].map(([k,n,u])=>'<div><small>'+k+'</small><b>'+f(n)+'</b><small>'+u+'</small></div>').join('');
+ const body=$('comparison').tBodies[0];body.replaceChildren();
+ for(const [key,x] of Object.entries(ms)){
+   const tr=body.insertRow();if(key===method)tr.className='pick';
+   const btn=document.createElement('button');btn.textContent=names[key];btn.setAttribute('aria-pressed',String(key===method));
+   btn.onclick=()=>{method=key;update()};tr.insertCell().append(btn);
+   const bar=tr.insertCell();bar.className='bar';bar.innerHTML='<span style="width:'+Math.round(43*x.lamp_s/cap)+'%"></span>'+f(x.lamp_s);
+   for(const v of [x.dark_channel_s,x.idle_channel_s,x.false_off,x.entry_p95_s,x.demand_f1])tr.insertCell().textContent=f(v);
+   if(x.dark_channel_s)tr.cells[2].className='warn';
+ }
+ $('insight').textContent='六区固定 60 秒和自适应 V2 分别有 '+f(ms.delay.dark_channel_s)+'、'+f(ms.v2.dark_channel_s)+' 回路秒的有需求未亮时间，空亮分别为 '+f(ms.delay.idle_channel_s)+'、'+f(ms.v2.idle_channel_s)+' 回路秒。';
+ draw()
+}
+function state(a,b,i){return ((a>>(5-i))&1)*2+((b>>(5-i))&1)}
+function download(name,rows){
+ const cell=v=>'"'+String(v??'').replaceAll('"','""')+'"';
+ const csv=rows.map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+ a.download='LightFlow-'+name+'.csv';
+ document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+$('compareCsv').onclick=()=>{
+ const sc=$('filter').value;
+ const rows=sc==='all'?Object.entries(data.summary).map(([method,x])=>({method,...x})):data.details.filter(x=>x.scene===sc);
+ const keys=Object.keys(data.summary.always);
+ download(sc+'-comparison',[
+  ['scene','method','name',...keys],
+  ...rows.map(row=>[sc,row.method,names[row.method],...keys.map(k=>row[k])])
+ ]);
+};
+$('traceCsv').onclick=()=>{
+ const sc=$('scene').value,d=data.series[sc],bits=n=>n.toString(2).padStart(6,'0').split('');
+ const columns=prefix=>Array.from({length:6},(_,i)=>prefix+'_'+(i+1));
+ download(sc+'-'+method,[
+  ['scene','method','t_s',...columns('demand'),...columns('output')],
+  ...d.demand.map((n,i)=>[sc,method,i/data.rate,...bits(n),...bits(d[method][i])])
+ ]);
+};
+function draw(){
+ const sc=$('scene').value,d=data.series[sc],p=$('plot');p.replaceChildren();
+ $('sceneTitle').textContent=names[method]+' · 六路时序';
+ $('desc').textContent=data.scenes[sc][1]+' 点击色带或拖动滑块核对灯态。';
+ for(let i=0;i<6;i++){
+  const title=document.createElement('span');title.textContent=['左前','右前','左中','右中','左后','右后'][i];p.append(title);
+  const rail=document.createElement('div');rail.className='rail';
+  let k=0,prev=0,n=d.demand.length;
+  for(let j=0;j<=n;j++){
+   const c=state(d.demand[j],d[method][j],i);
+   if(prev!==c||j===n){
+    if(prev){const s=document.createElement('i');s.style.cssText='left:'+k*100/n+'%;width:'+(j-k)*100/n+'%;background:'+colors[prev];rail.append(s)}
+    prev=c;k=j;
+   }
+  }
+  rail.onclick=e=>{const r=rail.getBoundingClientRect();$('sample').value=Math.floor(n*(e.clientX-r.left)/r.width);read()};
+  p.append(rail)
+ }
+ read()
+}
+function read(){
+ const n=Number($('sample').value),d=data.series[$('scene').value],bits=x=>x.toString(2).padStart(6,'0');
+ $('plot').style.setProperty('--cursor',(100*n/d.demand.length)+'%');
+ $('reading').textContent=f(n/data.rate)+' 秒　需求 '+bits(d.demand[n])+'　输出 '+bits(d[method][n])+'　（1～6 号回路从左至右）';
+}
+for(const row of data.delays){
+ const tr=$('sweep').tBodies[0].insertRow();
+ for(const x of [row.delay_s+' 秒',row.lamp_s,row.dark_channel_s,row.idle_channel_s,row.false_off])tr.insertCell().textContent=f(x)
+}
+$('sample').oninput=read;$('filter').onchange=()=>{if($('filter').value!=='all')$('scene').value=$('filter').value;update()};$('scene').onchange=()=>{if($('filter').value!=='all')$('filter').value=$('scene').value;update()};update();
+</script>
+</body>
+</html>

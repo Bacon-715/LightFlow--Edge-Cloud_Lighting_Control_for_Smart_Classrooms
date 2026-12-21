@@ -111,6 +111,8 @@ class Sensor:
         located = []
         skipped = 0
         for raw, tid in zip(positions, ids):
+            if len(raw) != 2 or not all(map(math.isfinite, raw)):
+                raise ValueError("需要两个有限的定位坐标")
             p = self.cam.floor(*raw) if image else raw
             z = self.room.locate(*p) if p is not None else None
             if z is None:

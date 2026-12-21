@@ -1,5 +1,12 @@
 # 智光随行 · 版本更新记录
 
+## [V1.4.1 · 相邻分区与照明策略复核](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.4.1)
+
+- 新增可选的 `connected` 模式，只有共边的灯位单元才能合并。分区工作台提示被分隔的回路和区域，保留用户指定的接线。原有 `auto`、2 列 × 3 行示例和 60 秒延时继续作为默认设置。
+- 修复非有限坐标导致记录中断、短采样间隔下快进复位等问题。发送前后核对灯态和模拟 GPIO，回执后核对会话、序号及人数。读不到输出时显示未知，手动部分开启时按实际回路展示。
+- 新增只读灯时复算、逐帧标注模板、定位点对照和离线交互报告。六个合成场景比较八种策略与五档固定延时，支持 CSV 导出。详见[实验说明](docs/SPATIAL_REVIEW.md)。
+- 本版沿用 V1.4 固件与 LF4 协议。电脑端验证涵盖 124 项 Python 测试、两组 C++ 主机测试、桌面与移动视口以及本地录像回放。未连接开发板或相机，现场误关率与用电量待测。
+
 ## [V1.4 · 六区独立感知与自适应空间分区](https://github.com/Bacon-715/LightFlow--Edge-Cloud_Lighting_Control_for_Smart_Classrooms/releases/tag/v1.4)
 
 - 用 `run_spatial.py` 打开分区工作台。标准教室按左前、右前、左中、右中、左后独立计数、计时和控制。保留 `run_video.py` 的三区对照路径。

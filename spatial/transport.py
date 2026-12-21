@@ -134,8 +134,21 @@ class Link(Controller):
 
     def preflight(self, d):
         c = self.room.channels
-        if d.get("firmware") != "1.4" or d.get("capacity", 0) < c:
+        if (
+            not isinstance(d, dict)
+            or d.get("firmware") != "1.4"
+            or type(d.get("capacity")) is not int
+            or not c <= d["capacity"] <= MAX
+        ):
             raise ValueError(f"需 LF4 固件和 {c} 路独立输出，拒绝截断或复用通道")
+        if (
+            any(type(d.get(key)) is not int for key in ("epoch", "seq", "uptimeMs"))
+            or not 0 < d["epoch"] <= MAX_SEQ
+            or not 0 <= d["seq"] <= MAX_SEQ
+            or d["uptimeMs"] < 0
+            or d.get("link") not in ("idle", "online", "stale")
+        ):
+            raise ValueError("设备会话或时钟数据无效")
         if self.simulator is None and not d.get("simulated"):
             self.room.check_board(d["capacity"])
         if d["seq"] and (d.get("protocol") != 4 or d.get("channelZone") != list(self.room.mapping)):
@@ -144,7 +157,16 @@ class Link(Controller):
             type(d.get(str(i + 1))) is not bool for i in range(c)
         ):
             raise ValueError("回读状态缺失")
-        return "".join("1" if d[str(i + 1)] else "0" for i in range(c))
+        mask = "".join("1" if d[str(i + 1)] else "0" for i in range(c))
+        gpio = d.get("gpioLevels")
+        if (
+            not isinstance(gpio, list)
+            or len(gpio) < c
+            or any(type(v) is not int for v in gpio[:c])
+            or gpio[:c] != list(map(int, mask))
+        ):
+            raise ValueError("回读的 GPIO 电平与灯态不一致")
+        return mask
 
     def invalidate(self):
         self.logic.reset()
@@ -176,10 +198,11 @@ class Link(Controller):
             if (
                 read["epoch"] != epoch
                 or read["seq"] != seq + 1
+                or read["link"] != "online"
                 or read["manualMode"] != manual
+                or not valid_counts(read.get("peopleCount"), self.room.n)
                 or read["peopleCount"] != list(counts)
                 or mask != packet.mask
-                or read.get("gpioLevels", [])[: len(mask)] != list(map(int, mask))
             ):
                 raise ConnectionError("LF4 回执后回读的会话、人数、逻辑输出或电平不一致")
             self.last = (epoch, seq + 1)

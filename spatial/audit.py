@@ -3,12 +3,14 @@
 import argparse
 import csv
 import json
+import math
 from contextlib import closing
 from itertools import zip_longest
 from pathlib import Path
 import sqlite3
 
-from control import Lighting, Settings
+from control import Lighting, Settings, valid_mask, valid_counts
+from communication.protocol import MAX_SEQ
 from .layout import load_layout
 from .projection import Sensor
 from .runtime import csv_line, fields, dump
@@ -28,12 +30,18 @@ def check(directory):
     room = load_layout(root / "layout.json")
     cfg = load("config.json")
     require(room.fingerprint == cfg["layout_hash"], "布局哈希不符")
-    require(json.loads(json.dumps(room.describe())) == load("plan.json"), "分区计划不符")
+    expected = room.describe()
+    if "plan_version" not in cfg:
+        expected.pop("topology")  # Original V1.4 archives predate connectivity reports.
+    else:
+        require(cfg["plan_version"] == 2, "无法识别分区计划版本")
+    require(json.loads(json.dumps(expected)) == load("plan.json"), "分区计划不符")
     settings = Settings(**cfg["settings"])
     logic = Lighting(settings, room.mapping)
     sensor = Sensor(room, cfg["margin"])
     previous = None
-    time = -1
+    time = None
+    last_mask = "0" * room.channels
     rows = invalid = acks = 0
     with (
         closing(
@@ -42,10 +50,8 @@ def check(directory):
         (root / "frames.csv").open(encoding="utf-8-sig", newline="") as f,
     ):
         require(db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "数据库异常")
-        require(
-            json.loads(db.execute("SELECT data FROM config").fetchone()[0]) == cfg,
-            "配置与数据库不符",
-        )
+        config_rows = db.execute("SELECT data FROM config").fetchmany(2)
+        require(len(config_rows) == 1 and json.loads(config_rows[0][0]) == cfg, "配置与数据库不符")
         reader = csv.reader(f)
         require(next(reader, []) == fields(room), "CSV 字段不符")
         for i, (record, line) in enumerate(
@@ -56,21 +62,49 @@ def check(directory):
             require(
                 ["" if x is None else str(x) for x in csv_line(i, e)] == line, f"第 {i} 帧 CSV 不符"
             )
-            require(time < e["t"], f"第 {i} 帧时间异常")
+            require(
+                type(e["t"]) in (int, float)
+                and math.isfinite(e["t"])
+                and e["t"] >= 0
+                and (time is None or time < e["t"]),
+                f"第 {i} 帧时间异常",
+            )
+            require(
+                all(type(e[k]) is bool for k in ("valid", "ack", "manual", "sensor_reset", "image"))
+                and valid_mask(e["mask"], room.channels),
+                f"第 {i} 帧状态或灯态格式错误",
+            )
+            if previous is None or e["t"] - time > settings.max_gap + 1e-9:
+                require(e["sensor_reset"], f"第 {i} 帧缺少轨迹复位")
             time = e["t"]
             rows += 1
             if not e["valid"]:
                 require(
-                    not e["ack"] and all(n is None for n in e["counts"]) and e["error"],
+                    not e["ack"]
+                    and e["counts"] == [None] * room.n
+                    and e["error"]
+                    and e["states"] == ["invalid"] * room.n
+                    and e["remaining"] == [None] * room.n
+                    and type(e.get("readback")) is bool
+                    and (e["readback"] or e["mask"] == last_mask),
                     f"第 {i} 帧故障记录异常",
                 )
                 invalid += 1
+                last_mask = e["mask"]
                 sensor.reset()
                 logic.reset()
                 previous = None
                 continue
             require(
-                e["ack"] and not e["error"] and e["seq"] > 0 and e["epoch"] > 0 and e["stamp"] >= 0,
+                e["ack"]
+                and not e["error"]
+                and type(e["reset"]) is bool
+                and all(type(e[k]) is int for k in ("epoch", "seq", "stamp", "outside"))
+                and 0 < e["seq"] <= MAX_SEQ
+                and 0 < e["epoch"] <= MAX_SEQ
+                and 0 <= e["stamp"] < 10**18
+                and valid_counts(e["counts"], room.n)
+                and valid_mask(e["before"], room.channels),
                 f"第 {i} 帧回执不符",
             )
             if e["sensor_reset"]:
@@ -107,6 +141,7 @@ def check(directory):
                 f"第 {i} 帧灯态或计时复算不符",
             )
             previous = e
+            last_mask = e["mask"]
             acks += 1
     require(
         rows > 0

@@ -64,7 +64,7 @@ function pane(name){
 }
 function loadMeta(m){
  meta=m;room=m.room;last=null;
- $('mode').textContent=portable?'离线回放 · V1.4':m.stream?(m.target==='board'?'实板回读':'视频 · 本机模拟器'):'布局设计 · 本机模拟器';
+ $('mode').textContent=portable?'离线回放 · V1.4.1':m.stream?(m.target==='board'?'实板回读':'视频 · 本机模拟器'):'布局设计 · 本机模拟器';
  $('subtitle').textContent=room.config.name||'自定义教室';
  $('size').textContent=fmt(room.width*room.depth);
  $('dimensions').textContent=fmt(room.width)+' × '+fmt(room.depth)+' m　·　'+room.config.seat_rows+' 排座位';
@@ -72,6 +72,12 @@ function loadMeta(m){
  $('id').textContent='布局 '+room.fingerprint.slice(0,10);
  const limits=room.limits;
  $('reason').textContent=(room.config.mode==='independent'?'按回路独立划分。':'面积建议 '+limits.area+' 区，座位与 '+limits.columns+' 列灯位建议上限 '+limits.seating+' 区。')+'结合 '+limits.circuits+' 个回路'+(limits.maximum<64?'和 '+limits.maximum+' 区上限':'')+'，生成 '+room.n+' 个区。'+(room.explicit?' 已按指定回路分组。':' 回路为规划建议，尚未核对接线。');
+ if(room.config.mode==='connected')$('reason').textContent+=' 本次仅合并有公共边的区域。';
+ const split=parts=>parts.flatMap((n,k)=>n>1?[(k+1)+'（'+n+' 块）']:[]).join('、');
+ const zones=split(room.topology.zone_parts),circuits=split(room.topology.circuit_parts);
+ message('topology',(zones?'分区 '+zones+' 包含不相连的灯位。':'')+
+    (circuits?'回路 '+circuits+' 跨越分离区域，同一回路的灯会一起开关。请确认接线。':
+     zones?'可在布局设置中改用“只合并相邻区域”。':''));
  message('capacity',room.channels>6?'本方案需要 '+room.channels+' 路输出，超过现有单板 6 路容量。可在模拟器中完整运行，接入实物前需扩展回路或按实际接线重新分组。':'');
  $('presets').replaceChildren(new Option('切换示例教室',''),...Object.entries(m.presets).map(([k,c])=>new Option(c.name,k)));
  const key=Object.keys(m.presets).find(k=>m.presets[k].name===room.config.name);
@@ -115,11 +121,12 @@ function live(data){
     d.className='zone'+(s==='pending'?' wait':n?' live':'');
     d.querySelector('.tag').textContent=valid?n+' 人':'未知';
     d.querySelector('.rem').textContent=s==='pending'?(e.remaining[i]==null?'投票中':'余 '+Math.ceil(e.remaining[i])+' 秒'):tags[s];
-    d.querySelector('em').textContent=e.readback===false?'待核对':lit?'已开启':'已关闭';
+    const all=room.mapping.every((z,j)=>z!==i+1||mask[j]==='1');
+    d.querySelector('em').textContent=e.readback===false?'待核对':all?'已开启':lit?'部分开启':'已关闭';
  });
  room.mapping.forEach((z,i)=>{
-    const b=$('pin'+(i+1)),lit=mask[i]==='1';b.disabled=!e.manual||!editable();
-    b.classList.toggle('lit',lit);b.setAttribute('aria-pressed',String(lit));
+    const b=$('pin'+(i+1)),lit=mask[i]==='1';b.disabled=!e.manual||!editable()||e.readback===false;
+    b.classList.toggle('lit',lit&&e.readback!==false);b.setAttribute('aria-pressed',e.readback===false?'mixed':String(lit));
     b.textContent='回路 '+(i+1)+' · '+(e.readback===false?'?':lit?'开':'关')
  });
  if(view==='floor')draw(e);
@@ -148,12 +155,12 @@ function draw(e){
  }
  svg+='<rect x="'+x0+'" y="'+y0+'" width="'+w+'" height="'+h+'" fill="none" stroke="#7c9aa0" stroke-width="1.8"/>';
  room.points.forEach((p,i)=>{
-    const [x,y]=xy(p),z=room.zones[i],on=e.mask[room.pins[i]-1]==='1';
+    const [x,y]=xy(p),z=room.zones[i],unknown=e.readback===false,on=!unknown&&e.mask[room.pins[i]-1]==='1';
     const text=seen.has(z)?'':lbl(z);seen.add(z);
     svg+='<g data-lamp="'+(i+1)+'"><title>灯 '+(i+1)+' · '+lbl(z)+' · 回路 '+room.pins[i]+'</title>';
     if(on)svg+='<circle cx="'+x+'" cy="'+y+'" r="'+(radius+7)+'" fill="#ffd36b" opacity=".38"/>';
     svg+=box(x-radius*1.35,y-radius*.70,radius*2.7,radius*1.4,on?'#f8b727':'#557582',5);
-    svg+=txt(x,y+radius*.33,i+1,Math.min(radius,14),on?'#633900':'white',650);
+    svg+=txt(x,y+radius*.33,unknown?'?':i+1,Math.min(radius,14),on?'#633900':'white',650);
     if(text)svg+=txt(x,y+radius+16,text,room.n>24?12:16,'#254653',650);
     svg+='</g>';
  });

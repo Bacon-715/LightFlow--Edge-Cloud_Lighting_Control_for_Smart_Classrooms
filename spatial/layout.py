@@ -61,28 +61,82 @@ def regular(width, depth, count, columns):
     return points, columns
 
 
-def merge(points, groups, target):
-    """Ward merging with stable tie breaking. An existing circuit is indivisible."""
+def adjacency(cells, points):
+    """Only positive-length Voronoi edges count, not touching corners."""
+    edges = [set() for _ in cells]
+    if len(points) < 2:
+        return edges
+    for i, poly in enumerate(cells):
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            if dist2(a, b) <= 1e-16:
+                continue
+            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            j = min((j for j in range(len(points)) if j != i), key=lambda k: dist2(mid, points[k]))
+            if all(
+                math.isclose(dist2(p, points[i]), dist2(p, points[j]), rel_tol=1e-10, abs_tol=1e-10)
+                for p in (a, b)
+            ):
+                edges[i].add(j)
+                edges[j].add(i)
+    return edges
+
+
+def components(edges, labels):
+    """Count connected components for each zone or circuit."""
+    remaining = set(range(len(labels)))
+    counts = [0] * max(labels)
+    while remaining:
+        i = remaining.pop()
+        counts[labels[i] - 1] += 1
+        stack = [i]
+        while stack:
+            for k in edges[stack.pop()] & remaining:
+                if labels[k] == labels[i]:
+                    remaining.remove(k)
+                    stack.append(k)
+    return counts
+
+
+def merge(points, groups, target, edges=None):
+    """Ward merging, optionally constrained to neighbours. Circuits are indivisible."""
 
     def stats(g):
-        return len(g), tuple(sum(points[j][k] for j in g) / len(g) for k in (0, 1))
+        total = math.fsum if edges is not None else sum
+        return len(g), tuple(total(points[j][k] for j in g) / len(g) for k in (0, 1))
+
+    def order(g):
+        return min(g) if edges is None else min((points[i][1], points[i][0]) for i in g)
 
     groups = list(groups)
     while len(groups) > target:
         centers = list(map(stats, groups))
+        keys = list(map(order, groups))
+        if edges is not None:
+            neighbors = [set().union(*(edges[i] for i in g)) for g in groups]
 
         def weight(pair):
             i, j = pair
             a, x = centers[i]
             b, y = centers[j]
-            return (round(a * b * dist2(x, y) / (a + b), 10), min(groups[i]), min(groups[j]))
+            tie = (keys[i], keys[j]) if edges is None else sorted((keys[i], keys[j]))
+            return (round(a * b * dist2(x, y) / (a + b), 10), *tie)
 
-        a, b = min(
-            ((i, j) for i in range(len(groups)) for j in range(i + 1, len(groups))), key=weight
+        pair = min(
+            (
+                (i, j)
+                for i in range(len(groups))
+                for j in range(i + 1, len(groups))
+                if edges is None or not neighbors[i].isdisjoint(groups[j])
+            ),
+            key=weight,
+            default=None,
         )
+        if pair is None:
+            raise ValueError("未找到有效共享边，请复核灯位和分区数")
+        a, b = pair
         groups[a] = sorted(groups[a] + groups[b])
         del groups[b]
-    return sorted(groups, key=min)
+    return sorted(groups, key=order)
 
 
 def cell(site, points, width, depth):
@@ -149,13 +203,22 @@ class Layout:
             math.isfinite(x) and math.isfinite(y) and 0 <= x <= self.width and 0 <= y <= self.depth
         ):
             return None
+        spatial_order = self.config.get("mode") == "connected"
         nearest = min(
-            range(len(self.points)), key=lambda i: (round(dist2((x, y), self.points[i]), 9), i)
+            range(len(self.points)),
+            key=lambda i: (
+                round(dist2((x, y), self.points[i]), 9),
+                self.points[i][::-1] if spatial_order else i,
+            ),
         )
         return self.zones[nearest]
 
     def describe(self):
-        return dict(asdict(self), n=self.n, channels=self.channels)
+        edges = adjacency(self.cells, self.points)
+        topology = dict(
+            zone_parts=components(edges, self.zones), circuit_parts=components(edges, self.pins)
+        )
+        return dict(asdict(self), n=self.n, channels=self.channels, topology=topology)
 
     def check_board(self, capacity):
         if self.channels > capacity:
@@ -196,8 +259,8 @@ def plan(config):
     group_rows = number(config.get("rows_per_zone", 2), "每区座位排数", 1, 500, True)
     maximum = number(config.get("max_zones", MAX), "分区上限", 1, MAX, True)
     mode = config.get("mode", "auto")
-    if mode not in ("auto", "independent"):
-        raise ValueError("分区模式应为 auto 或 independent")
+    if mode not in ("auto", "independent", "connected"):
+        raise ValueError("分区模式应为 auto、connected 或 independent")
     anchor = config.get("anchor", "center")
     if anchor not in ("center", "bottom"):
         raise ValueError("定位点应为 center 或 bottom")
@@ -229,6 +292,8 @@ def plan(config):
             raise ValueError("灯位间距过小或重合，请检查坐标")
         cols = column_count(points, width)
         explicit = len(raw[0]) == 3
+    cells = tuple(cell(p, points, width, depth) for p in points)
+    edges = adjacency(cells, points) if mode == "connected" else None
     if explicit:
         pins = [number(p[2], "回路号", 1, MAX, True) for p in raw]
         circuits = number(config.get("channels", max(pins)), "回路数", 1, count, True)
@@ -236,7 +301,7 @@ def plan(config):
             raise ValueError("回路号需从 1 开始连续编号，同回路可包含多盏灯")
     else:
         circuits = number(config.get("channels", count), "回路数", 1, count, True)
-        proposed = merge(points, [[i] for i in range(count)], circuits)
+        proposed = merge(points, [[i] for i in range(count)], circuits, edges)
         pins = [0] * count
         for pin, indices in enumerate(proposed, 1):
             for i in indices:
@@ -249,17 +314,16 @@ def plan(config):
         columns=cols,
     )
     target = min(circuits, maximum)
-    if mode == "auto":
+    if mode != "independent":
         target = min(target, limits["area"], limits["seating"])
     circuits_by_pin = [[i for i, p in enumerate(pins) if p == j] for j in range(1, circuits + 1)]
-    groups = merge(points, circuits_by_pin, target)
+    groups = merge(points, circuits_by_pin, target, edges)
     zones = [0] * count
     mapping = [0] * circuits
     for zone, indices in enumerate(groups, 1):
         for i in indices:
             zones[i] = zone
             mapping[pins[i] - 1] = zone
-    cells = tuple(cell(p, points, width, depth) for p in points)
     sizes = tuple(sum(area(cells[i]) for i in g) for g in groups)
     if not math.isclose(sum(sizes), width * depth, rel_tol=1e-8) or min(sizes) <= 0:
         raise ValueError("分区面积校验失败")
