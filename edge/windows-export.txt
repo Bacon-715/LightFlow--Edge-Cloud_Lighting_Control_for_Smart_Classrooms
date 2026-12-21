@@ -1,0 +1,7 @@
+# Add these in a separate target directory alongside the local YOLO environment.
+onnx==1.17.0
+onnxruntime==1.21.1
+protobuf==5.29.5
+flatbuffers==25.2.10
+coloredlogs==15.0.1
+humanfriendly==10.0
