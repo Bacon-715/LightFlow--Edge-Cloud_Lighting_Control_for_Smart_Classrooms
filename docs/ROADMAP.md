@@ -4,9 +4,11 @@ V1.4.1 已完成[六区独立控制与相邻合并](SPATIAL.md)的软件验证�
 
 ## 双板联调
 
-1. 在华山派 CV1812H 上运行 TDL SDK 官方示例，确认当前 SDK、板卡镜像和工具链对应。
-2. 用教室静态图片跑通板端检测。沿官方 ONNX 到 `cvimodel` 的流程部署 YOLOv8n，再确认摄像头连续取帧。
-3. 常驻运行检测进程，将可变分区人数、回路映射和灯态发给 ESP32-S3。沿用 LF4 协议，和同一批输入下的 PC 结果对照。
+[V2.0.0-dev.1](OFFLINE.md) 已完成两种精度的模型转换、推理模拟、串口控灯的软件联调和候选程序构建。离线版以 UART 直连为主，保留 V1.4.1 的 PC 工作台做对照。
+
+1. 核对华山派的系统架构、动态加载器、SDK 和运行库。使用合成输入验证实际 TPU，再用已授权的固定样本与模拟器对照。
+2. 确认 SENSOR0 上的模组型号和驱动，补齐采集适配与自动恢复。测试断流、重新接入和不同照度。
+3. 核对引脚及电平后，用 LF5 串口传递人数和回路映射，核对 ESP32-S3 反馈。验证无网络、无电脑时的冷启动、长时运行和失效保持。
 4. 对比两种推理平台的端到端时延、分区识别准确性和设备用电，记录 SDK、模型版本及预处理配置。
 
 [算能 CV181x YOLOv8 部署指南](https://doc.sophgo.com/cvitek-develop-docs/master/docs_latest_release/CV180x_CV181x/zh/01.software/TPU/YOLO_Development_Guide/build/html/6_Yolov8_development.html)

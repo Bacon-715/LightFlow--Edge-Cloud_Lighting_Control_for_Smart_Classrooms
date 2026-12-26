@@ -37,6 +37,14 @@ dependencies.lock
 *.pt
 *.onnx
 *.cvimodel
+*.mlir
+*.npz
+*.rgb
+*.table
+*.o
+*.so
+*.so.*
+profile.h
 *.tflite
 models/
 data/

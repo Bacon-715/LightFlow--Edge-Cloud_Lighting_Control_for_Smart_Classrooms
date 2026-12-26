@@ -1,0 +1,22 @@
+menu "LightFlow offline controller"
+    config LF_UART_TX
+        int "UART1 TX GPIO (example, verify board schematic)"
+        range 7 48
+        default 17
+    config LF_UART_RX
+        int "UART1 RX GPIO (example, verify board schematic)"
+        range 7 48
+        default 18
+    config LF_VACANT_SECONDS
+        int "Continuous empty observation before switch-off (s)"
+        range 1 3600
+        default 60
+    config LF_LOCAL_BUTTON
+        bool "Enable optional active-low local override button"
+        default n
+    config LF_BUTTON_GPIO
+        int "Override GPIO (button to ground)"
+        depends on LF_LOCAL_BUTTON
+        range 7 48
+        default 7
+endmenu
